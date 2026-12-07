@@ -2242,39 +2242,51 @@ def is_chat_model_id(model: str) -> bool:
 
 
 async def verify_chat_model(model: str):
-    """Probe the exact chat endpoint before saving a model for a user."""
-    base = (AI_BASE_URL or "https://integrate.api.nvidia.com/v1").rstrip("/")
-    headers = {"Authorization": f"Bearer {AI_API_KEY}", "Content-Type": "application/json"}
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": "Reply with OK."}],
-        "max_tokens": 2,
-        "stream": False,
-    }
-    async with httpx.AsyncClient(timeout=35.0) as client:
-        response = await client.post(base + "/chat/completions", headers=headers, json=payload)
-    if response.status_code >= 400:
-        detail = response.text[:350]
-        raise RuntimeError(f"Модель не прошла проверку Chat Completions ({response.status_code}): {detail}")
-    data = response.json()
-    if not data.get("choices"):
+    """Verify a model through the exact same OpenAI-compatible client used for chat."""
+    if ai_client is None:
+        raise RuntimeError("AI_API_KEY не настроен.")
+    try:
+        result = await ai_client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": "Reply with OK."}],
+            max_tokens=8,
+            temperature=0,
+            stream=False,
+            timeout=35.0,
+        )
+    except Exception as exc:
+        status = getattr(exc, "status_code", None)
+        body = getattr(exc, "body", None)
+        detail = str(body if body is not None else exc)[:450]
+        if status:
+            raise RuntimeError(
+                f"Провайдер отклонил модель через текущий AI_BASE_URL (HTTP {status}): {detail}"
+            ) from exc
+        raise RuntimeError(
+            f"Не удалось проверить модель через текущий AI_BASE_URL: {detail}"
+        ) from exc
+    if not getattr(result, "choices", None):
         raise RuntimeError("Модель не вернула ответ через Chat Completions.")
 
 
 async def fetch_available_models():
-    if not AI_API_KEY:
+    if ai_client is None:
         raise RuntimeError("AI_API_KEY не настроен")
-    base = (AI_BASE_URL or "https://integrate.api.nvidia.com/v1").rstrip("/")
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        response = await client.get(base + "/models", headers={"Authorization": f"Bearer {AI_API_KEY}"})
-        response.raise_for_status()
-        payload = response.json()
-    # /models may contain embedding, ranking and safety models as well as LLMs.
-    # Keep only chat-capable candidates; each choice is then probed against the
-    # actual /chat/completions endpoint before it is saved.
+    try:
+        payload = await ai_client.models.list()
+    except Exception as exc:
+        status = getattr(exc, "status_code", None)
+        detail = str(getattr(exc, "body", None) or exc)[:450]
+        raise RuntimeError(
+            f"Не удалось получить список моделей через текущий AI_BASE_URL"
+            + (f" (HTTP {status})" if status else "")
+            + f": {detail}"
+        ) from exc
+    # Provider catalogs may include embeddings, ranking and safety models.
+    # Actual Chat Completions compatibility is checked before saving a choice.
     return sorted({
-        item.get("id", "") for item in payload.get("data", [])
-        if item.get("id") and is_chat_model_id(item.get("id", ""))
+        item.id for item in payload.data
+        if getattr(item, "id", None) and is_chat_model_id(item.id)
     })
 
 
