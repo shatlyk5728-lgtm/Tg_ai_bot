@@ -21,6 +21,7 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, KeyboardButton, Message, ReplyKeyboardMarkup, WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from openai import AsyncOpenAI
+import httpx
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("tg_ai_bot")
@@ -35,6 +36,7 @@ AI_API_KEY = os.getenv("AI_API_KEY", "").strip()
 AI_MODEL = os.getenv("AI_MODEL", "gpt-4o-mini").strip()
 AI_FAST_MODEL = os.getenv("AI_FAST_MODEL", "nvidia/nemotron-3.5-bolt-e4b").strip()
 AI_BASE_URL = os.getenv("AI_BASE_URL", "").strip()
+RUNWAY_API_KEY = os.getenv("RUNWAY_API_KEY", "").strip()
 BASE_SYSTEM_PROMPT = os.getenv("AI_SYSTEM_PROMPT", "Ты умный, тактичный и профессиональный AI-помощник. Отвечай на языке пользователя, поддерживай контекст диалога, объясняй понятно и не выдумывай факты.").strip()
 SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
 
@@ -1520,6 +1522,67 @@ async def send_generated_files(message: Message, files):
                 bundle.writestr(candidate, content)
         await message.answer_document(FSInputFile(str(archive), filename="nevva_project.zip"), caption=f"📦 Готово: {len(files)} файла в ZIP-архиве")
         return "nevva_project.zip"
+
+
+async def generate_runway_video(message: Message, prompt: str):
+    if not RUNWAY_API_KEY:
+        await message.answer("🎬 Генератор видео не настроен: добавь RUNWAY_API_KEY в Railway → Variables.")
+        return
+    status = await message.answer("🎬 Запускаю генерацию короткого видеоклипа. Это может занять несколько минут; сервис использует платные кредиты Runway.")
+    headers = {"Authorization": f"Bearer {RUNWAY_API_KEY}", "X-Runway-Version": "2024-11-06", "Content-Type": "application/json"}
+    payload = {"model": "seedance2_5", "promptText": prompt[:1000], "ratio": "1280:720", "duration": 5}
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            response = await client.post("https://api.dev.runwayml.com/v1/text_to_video", headers=headers, json=payload)
+            if response.status_code >= 400:
+                log.error("Runway create task failed: %s %s", response.status_code, response.text[:1200])
+                await status.edit_text("⚠️ Runway не принял запрос. Проверь доступность модели и баланс кредитов в аккаунте Runway.")
+                return
+            task = response.json()
+            task_id = task.get("id")
+            if not task_id:
+                await status.edit_text("⚠️ Runway не вернул номер задачи генерации.")
+                return
+            await status.edit_text("🎞️ Клип создаётся… Я сообщу, когда видео будет готово.")
+            result = None
+            for attempt in range(120):
+                await asyncio.sleep(5)
+                poll = await client.get(f"https://api.dev.runwayml.com/v1/tasks/{task_id}", headers=headers)
+                if poll.status_code >= 400:
+                    log.error("Runway task poll failed: %s %s", poll.status_code, poll.text[:1000])
+                    break
+                result = poll.json()
+                state = result.get("status")
+                if state == "SUCCEEDED":
+                    break
+                if state in ("FAILED", "CANCELED"):
+                    log.error("Runway task ended: %s", str(result)[:1500])
+                    await status.edit_text("❌ Не удалось создать видео. Попробуй изменить сценарий или проверить кредиты Runway.")
+                    return
+            else:
+                await status.edit_text("⏳ Генерация ещё выполняется. Попробуй позже; задача Runway продолжает обрабатываться.")
+                return
+            urls = result.get("output") or []
+            video_url = urls[0] if isinstance(urls, list) and urls else None
+            if not video_url:
+                await status.edit_text("⚠️ Задача завершилась, но ссылка на видео не найдена.")
+                return
+            video_response = await client.get(video_url, timeout=180.0)
+            video_response.raise_for_status()
+            with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp:
+                tmp.write(video_response.content)
+                video_path = tmp.name
+            try:
+                await status.edit_text("✅ Видео готово! Отправляю файл…")
+                await message.answer_video(FSInputFile(video_path, filename="nevva_cartoon_clip.mp4"), caption="🎬 Короткий клип NEVVA AI · 5 секунд")
+            finally:
+                Path(video_path).unlink(missing_ok=True)
+    except Exception:
+        log.exception("Runway video generation failed")
+        try:
+            await status.edit_text("⚠️ Ошибка при генерации или отправке видео. Проверь журнал сервиса и попробуй ещё раз.")
+        except Exception:
+            pass
 
 
 async def answer_with_ai(message: Message):
