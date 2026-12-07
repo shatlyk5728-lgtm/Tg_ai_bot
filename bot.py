@@ -176,7 +176,7 @@ def welcome(name: str, premium: bool, user_id: int = 0):
 
 def plans_text(premium: bool):
     e = lambda key: em(key, premium)
-    lines = ["◈ <b>ТАРИФЫ NEVVA AI</b>\n", "━━━━━━━━━━━━━━━━━━━━"]
+    lines = ["💳 <b>ТАРИФЫ NEVVA AI</b>\n", "━━━━━━━━━━━━━━━━━━━━"]
     lines.extend(f"🥇 {escape(title)}  ·  <b>{price} ₽</b>" for title, price in PLANS)
     lines.append("\n🩶 <b>STANDARD</b>  ·  200 запросов в день.\n🥇 <b>PREMIUM</b>  ·  20 000 запросов в день.")
     lines.append("\n<i>Оплата пока не подключена. Цены отображаются справочно.</i>")
@@ -204,11 +204,11 @@ def usage_text(user_id: int) -> str:
     left = max(0, limit - used)
     plan = "PREMIUM" if is_premium(user_id) else "STANDARD"
     return (
-        "◈ <b>ЛИМИТ ЗАПРОСОВ NEVVA AI</b>\n"
+        "📊 <b>ЛИМИТ ЗАПРОСОВ NEVVA AI</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        f"Тариф: <b>{plan}</b>\n"
-        f"Использовано сегодня: <b>{used:,}</b>\n"
-        f"Осталось: <b>{left:,}</b> из <b>{limit:,}</b>\n\n"
+        f"💎 Тариф: <b>{plan}</b>\n"
+        f"📥 Использовано сегодня: <b>{used:,}</b>\n"
+        f"✅ Осталось: <b>{left:,}</b> из <b>{limit:,}</b>\n\n"
         "<i>Счётчик обновляется ежедневно в 00:00 UTC.</i>"
     )
 
@@ -217,7 +217,7 @@ def profile_text(user_id: int, premium: bool):
     row = get_user(user_id)
     name, joined, trial_used = row if row else ("—", "—", 0)
     return (
-        "◈ <b>ЛИЧНЫЙ ПРОФИЛЬ</b>\n"
+        "👤 <b>ЛИЧНЫЙ ПРОФИЛЬ</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"Имя: <b>{escape(str(name))}</b>\n"
         f"ID: <code>{user_id}</code>\n"
@@ -1329,11 +1329,12 @@ async def tools_command(message: Message):
 @router.callback_query(F.data == "chat")
 async def chat_start(callback: CallbackQuery):
     await callback.message.answer(
-        """<b>NEVVA AI · ДИАЛОГ</b>
+        """💬 <b>NEVVA AI · ДИАЛОГ</b>
 ━━━━━━━━━━━━━━━━━━━━
-Отправьте запрос одним сообщением. Я подготовлю ответ, решу задачу или создам нужный материал.
+✍️ Напиши вопрос или опиши задачу одним сообщением.
+💡 Я подготовлю ответ, решу задачу или создам нужный материал.
 
-<i>/reset — очистить историю диалога.</i>"""
+🧹 <i>/reset — очистить историю диалога.</i>"""
     )
     await callback.answer()
 
@@ -1627,7 +1628,9 @@ async def menu_button(message: Message):
         )
     elif text in ("Помощь", "Инструкции", "❔ Помощь"):
         await help_command(message)
-    elif text in ("Поддержка", "Premium", "💎 Premium"):
+    elif text in ("Premium", "💎 Premium"):
+        await show(message, premium_text, premium_keyboard)
+    elif text == "Поддержка":
         if SUPPORT_URL:
             await message.answer(f"💬 <a href=\"{escape(SUPPORT_URL)}\">Открыть поддержку</a>")
         else:
