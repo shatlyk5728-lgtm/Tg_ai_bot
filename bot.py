@@ -148,9 +148,9 @@ def premium_status_text(user_id: int) -> str:
         return "💎 <b>Premium активен до:</b> " + escape(row[0][:10])
     return "🔹 <b>Бесплатный тариф</b>"
 
-def welcome(name: str, premium: bool):
+def welcome(name: str, premium: bool, user_id: int = 0):
     e = lambda key: em(key, premium)
-    limit = f"{daily_limit(ADMIN_ID) if ADMIN_ID else (20000 if premium else 200):,}"
+    limit = f"{daily_limit(user_id) if user_id else (20000 if premium else 200):,}"
     return (
         f"{e('gem')} <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
@@ -268,7 +268,7 @@ router = Router()
 async def start(message: Message):
     user = message.from_user
     save_user(user.id, user.first_name or "друг")
-    await show(message, lambda premium: welcome(user.first_name or "друг", premium), main_keyboard)
+    await show(message, lambda premium: welcome(user.first_name or "друг", premium, user.id), main_keyboard)
     if ADMIN_ID and user.id == ADMIN_ID:
         await message.answer("👑 <b>РЕЖИМ ВЛАДЕЛЬЦА</b>\n\n💎 Для этого аккаунта NEVVA PREMIUM включён без ограничений.\n🛠 /stats — статистика.\n🎟 /grant ID — выдать Premium на 30 дней.")
 
@@ -281,7 +281,7 @@ async def help_command(message: Message):
 
 @router.callback_query(F.data == "back")
 async def back(callback: CallbackQuery):
-    await show(callback.message, lambda premium: welcome(callback.from_user.first_name or "друг", premium), main_keyboard, edit=True)
+    await show(callback.message, lambda premium: welcome(callback.from_user.first_name or "друг", premium, callback.from_user.id), main_keyboard, edit=True)
     await callback.answer()
 
 
