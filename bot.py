@@ -271,6 +271,62 @@ async def answer_with_ai(message: Message):
         log.exception("AI response failed")
         await message.answer("⚠️ Сейчас не удалось получить ответ от AI. Попробуй немного позже.")
 
+
+@router.message(F.photo)
+async def receive_payment_proof(message: Message, bot: Bot):
+    if not message.from_user:
+        return
+    save_user(message.from_user.id, message.from_user.first_name or "Пользователь")
+    if not ADMIN_ID:
+        await message.answer("⚠️ Не настроен ADMIN_ID. Чек не может быть передан владельцу.")
+        return
+    try:
+        await bot.send_photo(
+            ADMIN_ID,
+            message.photo[-1].file_id,
+            caption=(
+                "🧾 <b>Скрин оплаты Premium</b>\n"
+                f"Пользователь: {escape(message.from_user.full_name)}\n"
+                f"Username: @{escape(message.from_user.username or 'не указан')}\n"
+                f"Telegram ID: <code>{message.from_user.id}</code>\n\n"
+                "Если оплата подтверждена, выдай Premium командой:\n"
+                f"/grant {message.from_user.id}"
+            ),
+        )
+        await message.answer("✅ Скриншот отправлен владельцу бота для проверки. После подтверждения тебе включат Premium.")
+    except Exception:
+        log.exception("Could not forward payment proof")
+        await message.answer("⚠️ Не удалось отправить чек владельцу. Попробуйте позже.")
+
+@router.message(Command("grant"))
+async def grant_command(message: Message, command: CommandObject, bot: Bot):
+    if not admin_filter(message):
+        return
+    try:
+        target_id = int((command.args or "").strip())
+    except ValueError:
+        await message.answer("Использование: /grant TELEGRAM_ID")
+        return
+    until = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS premium_access (user_id INTEGER PRIMARY KEY, expires_at TEXT NOT NULL)"
+    )
+    db.execute(
+        "INSERT INTO premium_access(user_id,expires_at) VALUES(?,?) "
+        "ON CONFLICT(user_id) DO UPDATE SET expires_at=excluded.expires_at",
+        (target_id, until),
+    )
+    db.commit()
+    await message.answer(f"💎 Premium выдан пользователю <code>{target_id}</code> на 30 дней.")
+    try:
+        await bot.send_message(target_id, "💎 <b>NEVVA PREMIUM активирован на 30 дней!</b>")
+    except TelegramForbiddenError:
+        pass
+
+@router.message(Command("myid"))
+async def my_id(message: Message):
+    await message.answer(f"Твой Telegram ID: <code>{message.from_user.id}</code>")
+
 @router.callback_query(F.data == "premium")
 async def premium(callback: CallbackQuery):
     await show(callback.message, premium_text, premium_keyboard, edit=True)
