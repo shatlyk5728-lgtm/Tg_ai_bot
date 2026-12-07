@@ -39,7 +39,7 @@ SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
 
 СТИЛЬ ОТВЕТОВ:
 — Пиши красиво, строго, уверенно и доброжелательно, как премиальный цифровой ассистент.
-— Используй уместные эмодзи в каждом ответе: обычно 1–3, не ставь их после каждого предложения.
+— Используй красивые и уместные эмодзи: обычно 2–4 в развёрнутом ответе, 1–2 в коротком. Не ставь их после каждого предложения.
 — Для длинного ответа используй короткий заголовок с эмодзи, затем аккуратные абзацы и списки.
 — Важное выделяй умеренно, без избытка жирного текста и декоративных символов.
 — Не используй фамильярный, детский или чрезмерно восторженный тон.
@@ -127,7 +127,7 @@ def daily_used(user_id: int) -> int:
 def consume_daily_request(user_id: int) -> tuple[bool, int, int]:
     today = datetime.now(timezone.utc).date().isoformat()
     limit = daily_limit(user_id)
-    db.execute(
+    cursor = db.execute(
         "INSERT INTO daily_usage(user_id,day,count) VALUES(?,?,1) "
         "ON CONFLICT(user_id,day) DO UPDATE SET count=count+1 "
         "WHERE count < ?",
@@ -135,7 +135,7 @@ def consume_daily_request(user_id: int) -> tuple[bool, int, int]:
     )
     db.commit()
     used = daily_used(user_id)
-    return used <= limit, used, limit
+    return cursor.rowcount > 0, used, limit
 
 def premium_status_text(user_id: int) -> str:
     if ADMIN_ID and user_id == ADMIN_ID:
@@ -152,7 +152,7 @@ def welcome(name: str, premium: bool):
         "━━━━━━━━━━━━━━━━━━━━\n\n"
         f"Здравствуйте, <b>{escape(name)}</b>! 👋\n\n"
         "Ваше персональное AI-пространство для идей, знаний и продуктивной работы.\n"
-        f"📊 <b>Ваш лимит:</b> {20000 if premium else 200:,} запросов в день.\n\n"
+        f"📊 <b>Ваш лимит:</b> {20000:,} запросов в день.\n\n" if premium else "📊 <b>Ваш лимит:</b> 200 запросов в день.\n\n"
         "<b>ВОЗМОЖНОСТИ</b>\n"
         "⚡ <b>AI-ассистент</b> — ответы, анализ и идеи\n"
         "✍️ <b>Контент</b> — тексты, переводы и обучение\n"
@@ -168,14 +168,16 @@ def plans_text(premium: bool):
     e = lambda key: em(key, premium)
     lines = [f"{e('gem')} <b>Тарифы</b>\n"]
     lines.extend(f"{e('check')} {escape(title)} — <b>{price} ₽</b>" for title, price in PLANS)
-    lines.append("\nОплата пока не подключена. Выбери тариф, чтобы увидеть информацию.")
+    lines.append("\n📊 <b>Стандарт:</b> 200 запросов в день.\n💎 <b>Premium:</b> 20 000 запросов в день.")
+    lines.append("\nℹ️ Оплата пока не подключена. Выбери тариф, чтобы увидеть информацию.")
     return "\n".join(lines)
 
 def premium_text(premium: bool):
     return (
         "💎 <b>NEVVA PREMIUM</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
-        "Больше возможностей для творчества и работы.\n\n"
+        "Больше возможностей для творчества и работы.\n"
+        "🚀 <b>До 20 000 запросов в день</b> — вместо 200 на стандартном тарифе.\n\n"
         "🎬 <b>AI-видео</b>\n"
         "Создание роликов по текстовому описанию.\n\n"
         "💻 <b>AI-разработка</b>\n"
@@ -195,7 +197,9 @@ def profile_text(user_id: int, premium: bool):
         f"{e('check')} <b>Профиль</b>\n\n"
         f"ID: <code>{user_id}</code>\nИмя: {escape(str(name))}\n"
         f"С нами с: {escape(str(joined))[:10]}\n"
-        f"{e('gift')} Бесплатный тест: {'использован' if trial_used else 'доступен'}"
+        f"{e('gift')} Бесплатный тест: {'использован' if trial_used else 'доступен'}\n"
+        f"📈 Запросов сегодня: <b>{daily_used(user_id):,} / {daily_limit(user_id):,}</b>\n"
+        f"{premium_status_text(user_id)}"
     )
 
 def main_keyboard(premium: bool):
