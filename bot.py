@@ -270,7 +270,7 @@ def welcome(name: str, premium: bool, user_id: int = 0):
         "✍️ Создавать тексты, переводы и документы\n"
         "💻 Помогать с кодом и математикой\n"
         "📊 Анализировать и составлять планы\n\n"
-        f"📈 <b>ТВОЙ ДНЕВНОЙ ЛИМИТ</b> · <b>{limit}</b> запросов\n"
+        f"📈 <b>ТВОЙ ЛИМИТ</b> · <b>{limit}</b> запросов\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "💎 <b>NEVVA PREMIUM</b> · больше возможностей\n"
         "<i>👇 Выбери раздел в меню ниже или просто напиши мне сообщение.</i>"
@@ -320,7 +320,7 @@ def usage_text(user_id: int) -> str:
         f"💎 Тариф: <b>{plan}</b>\n"
         f"📥 Использовано за срок тарифа: <b>{used:,}</b>\n"
         f"✅ Осталось: <b>{left_label}</b>\n\n"
-        "<i>Счётчик обновляется ежедневно в 00:00 UTC.</i>"
+        "<i>Бесплатный лимит обновляется ежедневно; Premium — 20 000 запросов на весь срок 3 дня.</i>"
     )
 
 def profile_text(user_id: int, premium: bool):
@@ -1954,7 +1954,7 @@ async def answer_with_ai(message: Message):
             f"⏳ <b>Дневной лимит исчерпан</b>\n\n"
             f"Использовано: <b>{limit:,}</b> запросов из <b>{limit:,}</b>.\n"
             "Лимит обновится в 00:00 UTC.\n\n"
-            "💎 NEVVA PREMIUM — 20 000 запросов в день на 3 дня."
+            "💎 NEVVA PREMIUM — 20 000 запросов всего на 3 дня на 3 дня."
         )
         return
 
@@ -2229,9 +2229,9 @@ async def grant_command(message: Message, command: CommandObject, bot: Bot):
     )
     db.execute("INSERT INTO premium_usage(user_id,count) VALUES(?,0) ON CONFLICT(user_id) DO UPDATE SET count=0", (target_id,))
     db.commit()
-    await message.answer(f"💎 Premium выдан пользователю <code>{target_id}</code> на 3 дня · 20 000 запросов в день.")
+    await message.answer(f"💎 Premium выдан пользователю <code>{target_id}</code> на 3 дня · 20 000 запросов всего на 3 дня.")
     try:
-        await bot.send_message(target_id, "💎 <b>NEVVA PREMIUM активирован на 3 дня!\nЛимит: 20 000 запросов в день. Модели — в меню Premium.</b>")
+        await bot.send_message(target_id, "💎 <b>NEVVA PREMIUM активирован на 3 дня!\nЛимит: 20 000 запросов всего на 3 дня. Модели — в меню Premium.</b>")
     except TelegramForbiddenError:
         pass
 
