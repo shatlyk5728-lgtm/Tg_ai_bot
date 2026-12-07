@@ -1467,7 +1467,7 @@ def parse_generated_files(answer: str):
         if not isinstance(item, dict):
             continue
         name = str(item.get("filename", "file.txt")).replace("\\", "/").split("/")[-1]
-        name = re.sub(r"[^\\w.() -]", "_", name, flags=re.UNICODE).strip(" .")[:80]
+        name = re.sub(r"[^\w.() -]", "_", name, flags=re.UNICODE).strip(" .")[:80]
         content = item.get("content")
         if not name or not isinstance(content, str) or not content.strip():
             continue
