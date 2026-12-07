@@ -324,6 +324,7 @@ def main_keyboard(premium: bool):
         keyboard=[
             [KeyboardButton(text="Начать диалог")],
             [KeyboardButton(text="🧰 AI-инструменты")],
+            [KeyboardButton(text="Создать мультфильм")],
             [KeyboardButton(text="Мой профиль")],
             [KeyboardButton(text="Premium")],
             [KeyboardButton(text="Тарифы")],
@@ -371,6 +372,7 @@ async def show(message: Message, text_fn, keyboard_fn, edit=False):
         await message.answer("Не удалось отправить меню. Попробуй /start ещё раз.")
 
 router = Router()
+PENDING_CARTOON_PROMPTS = set()
 
 @router.message(CommandStart())
 async def start(message: Message):
@@ -1886,7 +1888,7 @@ async def broadcast(message: Message, command: CommandObject, bot: Bot):
     await message.answer(f"Рассылка завершена. Доставлено: {sent}, ошибок: {failed}")
 
 @router.message(F.text.in_({
-    "Начать диалог", "AI-инструменты", "Мой профиль", "Premium", "Тарифы", "Помощь",
+    "Начать диалог", "AI-инструменты", "Создать мультфильм", "Мой профиль", "Premium", "Тарифы", "Помощь",
     "Начать диалог", "🧰 AI-инструменты", "Мой профиль", "Premium", "Тарифы", "Помощь",
     "◈ Купить", "◈ Баланс", "Установить", "Устройства",
     "Инструкции", "Поддержка", "Рефералы", "Подарки",
@@ -1909,6 +1911,11 @@ async def menu_button(message: Message):
             "✍️ Напиши вопрос или опиши задачу обычным сообщением.\n"
             "💡 Я помогу с текстами, анализом, кодом, расчётами, обучением и идеями.\n\n"
             "🧹 <i>/reset — очистить историю диалога.</i>"
+        )
+    elif text == "Создать мультфильм":
+        PENDING_CARTOON_PROMPTS.add(user_id)
+        await message.answer(
+            "<b>СОЗДАНИЕ МУЛЬТФИЛЬМА</b>\\n━━━━━━━━━━━━━━━━━━━━\\nОпиши мультфильм одним сообщением: персонажи, действие, стиль анимации и настроение.\\n\\nЯ создам короткий видеоклип и отправлю его сюда файлом MP4. Генерация использует платные кредиты Runway; длительность текущего клипа — 5 секунд.\\n\\nОтправь описание мультфильма следующим сообщением."
         )
     elif text in ("AI-инструменты", "◈ AI-инструменты", "🧰 AI-инструменты"):
         await message.answer(
@@ -1952,7 +1959,12 @@ async def menu_button(message: Message):
 @router.message()
 async def unknown_message(message: Message):
     if message.text and not message.text.startswith("/"):
-        save_user(message.from_user.id, message.from_user.first_name or "друг")
+        user_id = message.from_user.id
+        if user_id in PENDING_CARTOON_PROMPTS:
+            PENDING_CARTOON_PROMPTS.discard(user_id)
+            await generate_runway_video(message, message.text.strip())
+            return
+        save_user(user_id, message.from_user.first_name or "друг")
         await answer_with_ai(message)
 
 async def main():
