@@ -1520,47 +1520,84 @@ def is_website_request(prompt: str) -> bool:
     )
     return any(marker in text for marker in markers)
 
-def parse_generated_files(answer: str):
-    """Parse a JSON bundle or recover a standalone HTML document from a fenced answer."""
-    raw = answer.strip()
+def parse_generated_files(answer: str, allow_plain_text: bool = True):
+    """Recover generated files from JSON, Markdown code blocks, HTML, or plain text."""
+    raw = (answer or "").strip()
+    if not raw:
+        return None
 
-    # Some models ignore the requested JSON envelope and return an explanation
-    # followed by a normal ```html code block. Recover that HTML as a real file.
-    html_blocks = re.findall(r"```(?:html|htm)\s*\n([\s\S]*?)\n?```", raw, flags=re.I)
-    if html_blocks:
-        html = html_blocks[0].strip()
-        if html and re.search(r"<(?:!doctype\s+html|html\b)", html, flags=re.I):
-            return ("HTML-файл подготовлен.", [("index.html", html[:500_000])])
+    def safe_name(value, fallback):
+        name = str(value or fallback).replace("\\\\", "/").split("/")[-1]
+        name = re.sub(r"[^\\w.() -]", "_", name, flags=re.UNICODE).strip(" .")[:80]
+        return name or fallback
 
-    # Also accept a raw HTML document without Markdown fences.
-    if re.search(r"<(?:!doctype\s+html|html\b)", raw, flags=re.I):
-        html = re.sub(r"^.*?(?=<(?:!doctype\s+html|html\b))", "", raw, count=1, flags=re.I | re.S)
-        html = re.sub(r"\s*```\s*$", "", html).strip()
+    def clean_items(items):
+        if isinstance(items, dict):
+            items = [{"filename": name, "content": content} for name, content in items.items()]
+        if not isinstance(items, list):
+            return []
+        result = []
+        for index, item in enumerate(items[:8], 1):
+            if isinstance(item, str):
+                item = {"filename": f"file_{index}.txt", "content": item}
+            if not isinstance(item, dict):
+                continue
+            name = safe_name(item.get("filename") or item.get("name") or item.get("path"), f"file_{index}.txt")
+            content = item.get("content")
+            if content is None:
+                content = item.get("code", item.get("text"))
+            if isinstance(content, (dict, list)):
+                content = json.dumps(content, ensure_ascii=False, indent=2)
+            if isinstance(content, str) and content.strip():
+                result.append((name, content[:500_000]))
+        return result
+
+    # First try complete JSON objects, including JSON inside a Markdown fence
+    # or preceded by a short explanation. raw_decode avoids greedy-brace failures.
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"\\{", raw):
+        try:
+            payload, _ = decoder.raw_decode(raw[match.start():])
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if isinstance(payload, dict):
+            files = clean_items(payload.get("files") or payload.get("outputs"))
+            if not files and isinstance(payload.get("filename"), str):
+                files = clean_items([payload])
+            if files:
+                return (str(payload.get("message") or payload.get("description") or "Готово! Файлы созданы.")[:500], files)
+
+    # Recover fenced source code even when the model ignored the JSON contract.
+    extensions = {
+        "html": "html", "htm": "html", "css": "css", "javascript": "js",
+        "js": "js", "typescript": "ts", "ts": "ts", "python": "py", "py": "py",
+        "json": "json", "sql": "sql", "xml": "xml", "yaml": "yml", "yml": "yml",
+        "markdown": "md", "md": "md", "text": "txt", "txt": "txt", "bash": "sh",
+        "sh": "sh", "java": "java", "c": "c", "cpp": "cpp", "go": "go",
+        "rust": "rs", "php": "php", "ruby": "rb",
+    }
+    blocks = re.findall(r"```([\\w+#.-]*)[^\\S\\r\\n]*\\r?\\n([\\s\\S]*?)\\r?\\n?```", raw, flags=re.I)
+    if blocks:
+        files = []
+        for index, (language, content) in enumerate(blocks[:8], 1):
+            ext = extensions.get(language.casefold(), "txt")
+            files.append((f"result_{index}.{ext}", content.strip()[:500_000]))
+        files = [(name, content) for name, content in files if content]
+        if files:
+            return ("Файл подготовлен из кода ответа.", files)
+
+    # Accept raw HTML documents without Markdown fences.
+    if re.search(r"<(?:!doctype\\s+html|html\\b)", raw, flags=re.I):
+        html = re.sub(r"^.*?(?=<(?:!doctype\\s+html|html\\b))", "", raw, count=1, flags=re.I | re.S)
+        html = re.sub(r"\\s*```\\s*$", "", html).strip()
         if html:
             return ("HTML-файл подготовлен.", [("index.html", html[:500_000])])
 
-    # Preferred format: strict JSON file bundle.
-    json_match = re.search(r"\{[\s\S]*\}", raw)
-    if not json_match:
-        return None
-    try:
-        payload = json.loads(json_match.group(0))
-    except json.JSONDecodeError:
-        return None
-    files = payload.get("files") if isinstance(payload, dict) else None
-    if not isinstance(files, list) or not files:
-        return None
-    clean = []
-    for item in files[:8]:
-        if not isinstance(item, dict):
-            continue
-        name = str(item.get("filename", "file.txt")).replace("\\", "/").split("/")[-1]
-        name = re.sub(r"[^\w.() -]", "_", name, flags=re.UNICODE).strip(" .")[:80]
-        content = item.get("content")
-        if not name or not isinstance(content, str) or not content.strip():
-            continue
-        clean.append((name or "file.txt", content[:500_000]))
-    return (str(payload.get("message", "Готово! Файл создан."))[:500], clean) if clean else None
+    # For ordinary document/file requests, never discard a useful text answer:
+    # send it as a .txt attachment instead of showing a generic parser error.
+    if allow_plain_text:
+        return ("Текстовый файл подготовлен.", [("result.txt", raw[:500_000])])
+    return None
 
 
 async def send_generated_files(message: Message, files):
@@ -2192,7 +2229,7 @@ async def answer_with_ai(message: Message):
         if not answer:
             answer = "Модель не вернула текстовый ответ. Попробуй переформулировать запрос."
         if file_output:
-            generated = parse_generated_files(answer)
+            generated = parse_generated_files(answer, allow_plain_text=not website_request)
             if generated:
                 description, files = generated
                 db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "assistant", description))
