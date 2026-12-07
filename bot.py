@@ -66,6 +66,7 @@ SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
 — Важное выделяй умеренно, без избытка жирного текста и декоративных символов.
 — Не используй фамильярный, детский или чрезмерно восторженный тон.
 — На простой вопрос отвечай прямо и компактно, без искусственного заголовка.
+— Если пользователь просит сменить, выбрать или переключить AI-модель, не отвечай, что это невозможно. Это действие интерфейса NEVVA AI: обработчик бота должен открыть меню моделей или применить явно названную доступную модель.
 — Не выдумывай факты, цены, функции или выполненные действия.
 — Не повторяй вопрос пользователя и не обрамляй весь ответ в Markdown-код.
 """
@@ -1968,6 +1969,52 @@ async def answer_with_ai(message: Message):
     user_id = message.from_user.id
     prompt = (message.text or "").strip()
     if not prompt:
+        return
+
+    # Model switching is a bot action, not a question for the language model.
+    # Handle it before sending the text to AI so the assistant cannot claim it is unable to switch.
+    model_switch_markers = (
+        "сменить модель", "смени модель", "поменяй модель", "переключи модель",
+        "переключиться на другую модель", "хочу другую модель", "выбрать модель",
+        "change model", "switch model", "change the model", "use another model",
+        "modeli üýtget", "modeli çalyş", "başga modele geç", "başga model saýla",
+    )
+    if any(marker in prompt.casefold() for marker in model_switch_markers):
+        if not is_premium(user_id):
+            await message.answer(
+                "Выбор модели доступен в Premium. Открой раздел Premium, чтобы узнать о доступе."
+            )
+            return
+        # If the user named a concrete model, select it directly when it exists
+        # and passes the provider's Chat Completions check. Otherwise show the picker.
+        try:
+            global AVAILABLE_MODELS
+            if not AVAILABLE_MODELS:
+                AVAILABLE_MODELS = await fetch_available_models()
+            requested_model = next(
+                (model for model in AVAILABLE_MODELS if model.casefold() in prompt.casefold()),
+                None,
+            )
+            if requested_model:
+                await verify_chat_model(requested_model)
+                db.execute(
+                    "INSERT INTO user_models(user_id,model) VALUES(?,?) "
+                    "ON CONFLICT(user_id) DO UPDATE SET model=excluded.model",
+                    (user_id, requested_model),
+                )
+                db.commit()
+                await message.answer(
+                    "✓ Модель переключена: <code>" + escape(requested_model) + "</code>. "
+                    "Следующий запрос будет отправлен ей."
+                )
+            else:
+                await send_models_menu(message, user_id)
+        except Exception as exc:
+            log.exception("Model switch request failed")
+            await message.answer(
+                "Не удалось переключить модель: <code>" + escape(str(exc)[:450]) +
+                "</code>. Открой «Сменить модель» и выбери другую из списка."
+            )
         return
 
     # Answer ownership questions deterministically, without spending an AI request.
