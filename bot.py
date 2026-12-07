@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from html import escape
@@ -43,7 +44,7 @@ SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
 
 СТИЛЬ ОТВЕТОВ:
 — Пиши красиво, строго, уверенно и доброжелательно, как премиальный цифровой ассистент.
-— Используй красивые и уместные эмодзи: обычно 2–4 в развёрнутом ответе, 1–2 в коротком. Не ставь их после каждого предложения.
+— Не используй эмодзи. Стиль строгий и лаконичный; для структуры используй тире, нумерацию и символы ◈ / ✦.
 — Для длинного ответа используй короткий заголовок с эмодзи, затем аккуратные абзацы и списки.
 — Важное выделяй умеренно, без избытка жирного текста и декоративных символов.
 — Не используй фамильярный, детский или чрезмерно восторженный тон.
@@ -193,6 +194,23 @@ def premium_text(premium: bool):
         "ℹ️ Оплата через Telegram Stars и дополнительные функции Premium пока не подключены."
     )
 
+def remaining_requests(user_id: int) -> int:
+    return max(0, daily_limit(user_id) - daily_used(user_id))
+
+def usage_text(user_id: int) -> str:
+    limit = daily_limit(user_id)
+    used = daily_used(user_id)
+    left = max(0, limit - used)
+    plan = "PREMIUM" if is_premium(user_id) else "STANDARD"
+    return (
+        "◈ <b>ЛИМИТ ЗАПРОСОВ NEVVA AI</b>\\n"
+        "━━━━━━━━━━━━━━━━━━━━\\n"
+        f"Тариф: <b>{plan}</b>\\n"
+        f"Использовано сегодня: <b>{used:,}</b>\\n"
+        f"Осталось: <b>{left:,}</b> из <b>{limit:,}</b>\\n\\n"
+        "<i>Счётчик обновляется ежедневно в 00:00 UTC.</i>"
+    )
+
 def profile_text(user_id: int, premium: bool):
     e = lambda key: em(key, premium)
     row = get_user(user_id)
@@ -204,7 +222,8 @@ def profile_text(user_id: int, premium: bool):
         f"ID: <code>{user_id}</code>\n"
         f"Дата регистрации: {escape(str(joined))[:10]}\n"
         f"Статус теста: {'использован' if trial_used else 'доступен'}\n"
-        f"Запросы сегодня: <b>{daily_used(user_id):,} / {daily_limit(user_id):,}</b>\n\n"
+        f"Использовано сегодня: <b>{daily_used(user_id):,}</b>\n"
+        f"Осталось запросов: <b>{remaining_requests(user_id):,}</b> из <b>{daily_limit(user_id):,}</b>\n\n"
         f"{premium_status_text(user_id)}\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "🩶 <i>NEVVA AI · GOLD & TITANIUM</i>"
@@ -272,10 +291,14 @@ async def start(message: Message):
     if ADMIN_ID and user.id == ADMIN_ID:
         await message.answer("👑 <b>РЕЖИМ ВЛАДЕЛЬЦА</b>\n\n💎 Для этого аккаунта NEVVA PREMIUM включён без ограничений.\n🛠 /stats — статистика.\n🎟 /grant ID — выдать Premium на 30 дней.")
 
+@router.message(Command("usage"))
+async def usage_command(message: Message):
+    await message.answer(usage_text(message.from_user.id))
+
 @router.message(Command("help"))
 async def help_command(message: Message):
     await message.answer(
-        "Команды бота:\n/start — главное меню\n/help — помощь\n"
+        "Команды бота:\n/start — главное меню\n/usage — остаток запросов\n/help — помощь\n"
         "Для связи используй кнопку поддержки в меню."
     )
 
@@ -1219,7 +1242,8 @@ def tools_keyboard(page: int = 0):
     page = max(0, min(page, total_pages - 1))
     kb = InlineKeyboardBuilder()
     for key, label in TOOL_LABELS[page * per_page:(page + 1) * per_page]:
-        kb.button(text=label[:60], callback_data=f"tool:{key}")
+        clean_label = re.sub(r"[^\\w\\s-]", "", label, flags=re.UNICODE).strip()
+        kb.button(text=("◈ " + clean_label)[:60], callback_data=f"tool:{key}")
     kb.adjust(2)
     nav = []
     if page > 0:
@@ -1332,7 +1356,7 @@ async def answer_with_ai(message: Message):
     db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "user", prompt))
     db.commit()
     rows = db.execute(
-        "SELECT role,content FROM chat_history WHERE user_id=? ORDER BY id DESC LIMIT 20",
+        "SELECT role,content FROM chat_history WHERE user_id=? ORDER BY id DESC LIMIT 12",
         (user_id,),
     ).fetchall()
     history = [{"role": role, "content": content} for role, content in reversed(rows)]
@@ -1367,7 +1391,8 @@ async def answer_with_ai(message: Message):
         stream = await ai_client.chat.completions.create(
             model=AI_MODEL,
             messages=[{"role": "system", "content": system_prompt}, *history],
-            temperature=0.7,
+            temperature=0.5,
+            max_tokens=1200,
             stream=True,
             timeout=75.0,
         )
@@ -1385,7 +1410,7 @@ async def answer_with_ai(message: Message):
             partial = "".join(parts)
             if now - last_update >= 0.8 and len(partial) < 3900:
                 try:
-                    await progress.edit_text("✍️ <b>NEVVA AI отвечает…</b>\n\n" + escape(partial))
+                    await progress.edit_text("<b>NEVVA AI</b> · ответ\n\n" + escape(partial))
                     last_update = now
                 except TelegramBadRequest:
                     pass
@@ -1398,7 +1423,7 @@ async def answer_with_ai(message: Message):
         db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "assistant", answer))
         db.commit()
         try:
-            await progress.edit_text(escape(answer[:4000]))
+            await progress.edit_text(escape(answer[:4000]) + f"\n\n<i>Осталось запросов сегодня: {remaining_requests(user_id):,} / {daily_limit(user_id):,}</i>")
         except TelegramBadRequest:
             await message.answer(answer[:4000])
         for offset in range(4000, len(answer), 4000):
@@ -1408,7 +1433,7 @@ async def answer_with_ai(message: Message):
             heartbeat.cancel()
         log.exception("AI response failed")
         try:
-            await progress.edit_text("⚠️ <b>Не удалось получить ответ от AI-сервиса.</b>")
+            await progress.edit_text("<b>Не удалось получить ответ от AI-сервиса.</b>")
         except Exception:
             pass
         await message.answer("Сервис не ответил вовремя или временно недоступен. Попробуй ещё раз через минуту.")
