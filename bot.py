@@ -35,6 +35,7 @@ CHANNEL_URL = os.getenv("CHANNEL_URL", "").strip()
 AI_API_KEY = os.getenv("AI_API_KEY", "").strip()
 AI_MODEL = os.getenv("AI_MODEL", "gpt-4o-mini").strip()
 AI_FAST_MODEL = os.getenv("AI_FAST_MODEL", "nvidia/nemotron-3.5-bolt-e4b").strip()
+WEBSITE_MODEL = os.getenv("WEBSITE_MODEL", "deepseek-ai/deepseek-v4-flash").strip()
 AI_BASE_URL = os.getenv("AI_BASE_URL", "https://integrate.api.nvidia.com/v1").strip().rstrip("/")
 # Accept either the API base URL or a pasted endpoint URL; the OpenAI SDK appends
 # /chat/completions itself, so keeping that suffix here causes a 404.
@@ -2055,7 +2056,7 @@ async def answer_with_ai(message: Message):
         marker in prompt.casefold() for marker in deep_markers
     )
     model_row = db.execute("SELECT model FROM user_models WHERE user_id=?", (user_id,)).fetchone()
-    selected_model = model_row[0] if is_premium(user_id) and model_row else (AI_MODEL if (needs_deep_reasoning or coding_request) else AI_FAST_MODEL)
+    selected_model = WEBSITE_MODEL if website_request else (model_row[0] if is_premium(user_id) and model_row else (AI_MODEL if (needs_deep_reasoning or coding_request) else AI_FAST_MODEL))
     # Purge previously saved non-chat models (for example video detectors).
     if model_row and not is_chat_model_id(model_row[0]):
         log.warning("Removing previously saved non-chat model %s for user %s", model_row[0], user_id)
@@ -2094,21 +2095,31 @@ async def answer_with_ai(message: Message):
                 timeout=75.0,
             )
         except Exception as model_exc:
-            # A revoked model, unsupported endpoint, or stale selection must not
-            # break the whole bot: retry once with the configured known default.
-            if selected_model == AI_FAST_MODEL:
-                raise
-            log.warning("Selected model %s failed; retrying with default %s: %s", selected_model, AI_FAST_MODEL, model_exc)
-            db.execute("DELETE FROM user_models WHERE user_id=?", (user_id,))
-            db.commit()
-            stream = await ai_client.chat.completions.create(
-                model=AI_FAST_MODEL,
-                messages=request_messages,
-                temperature=0.5,
-                max_tokens=6000 if website_request else 3500 if file_output else 1800 if coding_request else 900,
-                stream=True,
-                timeout=75.0,
-            )
+            # Website generation uses its own dedicated model, then falls back
+            # to the configured main model and finally the fast model.
+            fallback_models = [AI_MODEL, AI_FAST_MODEL] if website_request else [AI_FAST_MODEL]
+            if model_row and selected_model == model_row[0] and not website_request:
+                db.execute("DELETE FROM user_models WHERE user_id=?", (user_id,))
+                db.commit()
+            last_error = model_exc
+            stream = None
+            for fallback_model in dict.fromkeys(m for m in fallback_models if m and m != selected_model):
+                try:
+                    log.warning("Model %s failed; retrying with %s: %s", selected_model, fallback_model, last_error)
+                    stream = await ai_client.chat.completions.create(
+                        model=fallback_model,
+                        messages=request_messages,
+                        temperature=0.5,
+                        max_tokens=6000 if website_request else 3500 if file_output else 1800 if coding_request else 900,
+                        stream=True,
+                        timeout=120.0 if website_request else 75.0,
+                    )
+                    log.info("Fallback model %s accepted for request", fallback_model)
+                    break
+                except Exception as fallback_exc:
+                    last_error = fallback_exc
+            if stream is None:
+                raise last_error
         parts = []
         last_update = asyncio.get_running_loop().time()
         async for chunk in stream:
