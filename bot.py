@@ -2204,30 +2204,71 @@ async def answer_with_ai(message: Message):
                     last_error = fallback_exc
             if stream is None:
                 raise last_error
-        parts = []
-        last_update = asyncio.get_running_loop().time()
-        async for chunk in stream:
-            token = chunk.choices[0].delta.content if chunk.choices else None
-            if not token:
-                continue
-            if heartbeat and not heartbeat.done():
-                heartbeat.cancel()
-                heartbeat = None
-            parts.append(token)
-            now = asyncio.get_running_loop().time()
-            partial = "".join(parts)
-            if now - last_update >= 0.8 and len(partial) < 3900:
+        async def collect_text(response_stream):
+            collected = []
+            last_edit = asyncio.get_running_loop().time()
+            async for chunk in response_stream:
+                if not chunk.choices:
+                    continue
+                token = chunk.choices[0].delta.content
+                # Some providers send non-text reasoning/tool chunks before the answer.
+                if isinstance(token, str) and token:
+                    collected.append(token)
+                    if heartbeat and not heartbeat.done():
+                        heartbeat.cancel()
+                    now = asyncio.get_running_loop().time()
+                    partial_text = "".join(collected)
+                    if now - last_edit >= 0.8 and len(partial_text) < 3900:
+                        try:
+                            await progress.edit_text("<b>NEVVA AI</b> · ответ\\n\\n" + escape(partial_text))
+                            last_edit = now
+                        except TelegramBadRequest:
+                            pass
+            return "".join(collected).strip()
+
+        answer = await collect_text(stream)
+        # A provider may accept the request but finish the stream without any
+        # text (for example, a reasoning-only or temporarily broken model).
+        # Retry with configured chat models instead of showing an empty answer.
+        if not answer:
+            empty_fallbacks = [AI_MODEL, AI_FAST_MODEL]
+            if website_request:
+                empty_fallbacks = [AI_MODEL, AI_FAST_MODEL]
+            last_error = None
+            for fallback_model in dict.fromkeys(
+                model for model in empty_fallbacks
+                if model and model != selected_model
+            ):
                 try:
-                    await progress.edit_text("<b>NEVVA AI</b> · ответ\n\n" + escape(partial))
-                    last_update = now
-                except TelegramBadRequest:
-                    pass
+                    log.warning(
+                        "Model %s returned an empty stream; retrying with %s",
+                        selected_model, fallback_model,
+                    )
+                    fallback_stream = await ai_client.chat.completions.create(
+                        model=fallback_model,
+                        messages=request_messages,
+                        temperature=0.5,
+                        max_tokens=6000 if website_request else 3500 if file_output else 1800 if coding_request else 900,
+                        stream=True,
+                        timeout=120.0 if website_request else 75.0,
+                    )
+                    answer = await collect_text(fallback_stream)
+                    if answer:
+                        log.info("Empty-response fallback succeeded with %s", fallback_model)
+                        break
+                except Exception as fallback_exc:
+                    last_error = fallback_exc
+                    log.exception("Empty-response fallback failed for model %s", fallback_model)
+            if not answer:
+                if last_error:
+                    raise last_error
+                raise RuntimeError(
+                    "Выбранная модель и резервные модели завершили ответ без текста. "
+                    "Проверь AI_MODEL и AI_FAST_MODEL в Railway Variables."
+                )
         if heartbeat and not heartbeat.done():
             heartbeat.cancel()
             heartbeat = None
-        answer = "".join(parts).strip()
-        if not answer:
-            answer = "Модель не вернула текстовый ответ. Попробуй переформулировать запрос."
         if file_output:
             generated = parse_generated_files(answer, allow_plain_text=True)
             if generated:
