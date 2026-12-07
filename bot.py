@@ -184,6 +184,7 @@ db.execute("""CREATE TABLE IF NOT EXISTS premium_access (user_id INTEGER PRIMARY
 db.execute("""CREATE TABLE IF NOT EXISTS daily_usage (user_id INTEGER NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day))""")
 db.execute("""CREATE TABLE IF NOT EXISTS user_modes (user_id INTEGER PRIMARY KEY, mode TEXT NOT NULL)""")
 db.execute("""CREATE TABLE IF NOT EXISTS user_models (user_id INTEGER PRIMARY KEY, model TEXT NOT NULL)""")
+db.execute("""CREATE TABLE IF NOT EXISTS premium_usage (user_id INTEGER PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0)""")
 AVAILABLE_MODELS = []
 db.commit()
 
@@ -217,6 +218,9 @@ def daily_limit(user_id: int) -> int:
     return 20000 if is_premium(user_id) else 200
 
 def daily_used(user_id: int) -> int:
+    if is_premium(user_id) and not (ADMIN_ID and user_id == ADMIN_ID):
+        row = db.execute("SELECT count FROM premium_usage WHERE user_id=?", (user_id,)).fetchone()
+        return int(row[0]) if row else 0
     today = datetime.now(timezone.utc).date().isoformat()
     row = db.execute(
         "SELECT count FROM daily_usage WHERE user_id=? AND day=?",
@@ -227,6 +231,11 @@ def daily_used(user_id: int) -> int:
 def consume_daily_request(user_id: int) -> tuple[bool, int, int]:
     if ADMIN_ID and user_id == ADMIN_ID:
         return True, 0, 0
+    if is_premium(user_id):
+        cursor = db.execute("INSERT INTO premium_usage(user_id,count) VALUES(?,1) ON CONFLICT(user_id) DO UPDATE SET count=count+1 WHERE count < 20000", (user_id,))
+        db.commit()
+        used = daily_used(user_id)
+        return cursor.rowcount > 0, used, 20000
     today = datetime.now(timezone.utc).date().isoformat()
     limit = daily_limit(user_id)
     cursor = db.execute(
@@ -2056,13 +2065,13 @@ async def answer_with_ai(message: Message):
                 except TelegramBadRequest:
                     pass
                 await send_generated_files(message, files)
-                await message.answer(f"📊 Осталось запросов сегодня: <b>{remaining_requests(user_id):,} / {daily_limit(user_id):,}</b>")
+                await message.answer(f"📊 Осталось запросов: <b>{quota_display(user_id)}</b>")
                 return
             answer = "⚠️ Не получилось собрать файл в готовый формат. Попробуй уточнить название файла и что в нём должно быть."
         db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "assistant", answer))
         db.commit()
         try:
-            await progress.edit_text(escape(answer[:4000]) + f"\n\n<i>Осталось запросов сегодня: {remaining_requests(user_id):,} / {daily_limit(user_id):,}</i>")
+            await progress.edit_text(escape(answer[:4000]) + f"\n\n<i>Осталось запросов: {quota_display(user_id)}</i>")
         except TelegramBadRequest:
             await message.answer(answer[:4000])
         for offset in range(4000, len(answer), 4000):
@@ -2218,6 +2227,7 @@ async def grant_command(message: Message, command: CommandObject, bot: Bot):
         "ON CONFLICT(user_id) DO UPDATE SET expires_at=excluded.expires_at",
         (target_id, until),
     )
+    db.execute("INSERT INTO premium_usage(user_id,count) VALUES(?,0) ON CONFLICT(user_id) DO UPDATE SET count=0", (target_id,))
     db.commit()
     await message.answer(f"💎 Premium выдан пользователю <code>{target_id}</code> на 3 дня · 20 000 запросов в день.")
     try:
