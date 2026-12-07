@@ -203,11 +203,11 @@ def usage_text(user_id: int) -> str:
     left = max(0, limit - used)
     plan = "PREMIUM" if is_premium(user_id) else "STANDARD"
     return (
-        "◈ <b>ЛИМИТ ЗАПРОСОВ NEVVA AI</b>\\n"
-        "━━━━━━━━━━━━━━━━━━━━\\n"
-        f"Тариф: <b>{plan}</b>\\n"
-        f"Использовано сегодня: <b>{used:,}</b>\\n"
-        f"Осталось: <b>{left:,}</b> из <b>{limit:,}</b>\\n\\n"
+        "◈ <b>ЛИМИТ ЗАПРОСОВ NEVVA AI</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"Тариф: <b>{plan}</b>\n"
+        f"Использовано сегодня: <b>{used:,}</b>\n"
+        f"Осталось: <b>{left:,}</b> из <b>{limit:,}</b>\n\n"
         "<i>Счётчик обновляется ежедневно в 00:00 UTC.</i>"
     )
 
@@ -230,19 +230,15 @@ def profile_text(user_id: int, premium: bool):
     )
 
 def main_keyboard(premium: bool):
-    # Persistent Telegram bot keyboard inspired by the supplied reference.
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="◈ Купить"), KeyboardButton(text="◈ Баланс")],
-            [KeyboardButton(text="Установить"), KeyboardButton(text="Устройства")],
-            [KeyboardButton(text="Инструкции"), KeyboardButton(text="Поддержка")],
-            [KeyboardButton(text="Рефералы"), KeyboardButton(text="Подарки"), KeyboardButton(text="Новости")],
-            [KeyboardButton(text="Веб-сайт"), KeyboardButton(text="Личный кабинет")],
-            [KeyboardButton(text="✦ Начать общение"), KeyboardButton(text="◈ AI-инструменты")],
+            [KeyboardButton(text="Начать диалог"), KeyboardButton(text="AI-инструменты")],
+            [KeyboardButton(text="Мой профиль"), KeyboardButton(text="Premium")],
+            [KeyboardButton(text="Тарифы"), KeyboardButton(text="Помощь")],
         ],
         resize_keyboard=True,
         is_persistent=True,
-        input_field_placeholder="Напишите запрос NEVVA AI…",
+        input_field_placeholder="Сообщение для NEVVA AI…",
     )
 
 def plans_keyboard(premium: bool):
@@ -1594,6 +1590,7 @@ async def broadcast(message: Message, command: CommandObject, bot: Bot):
     await message.answer(f"Рассылка завершена. Доставлено: {sent}, ошибок: {failed}")
 
 @router.message(F.text.in_({
+    "Начать диалог", "AI-инструменты", "Мой профиль", "Premium", "Тарифы", "Помощь",
     "◈ Купить", "◈ Баланс", "Установить", "Устройства",
     "Инструкции", "Поддержка", "Рефералы", "Подарки",
     "Новости", "Веб-сайт", "Личный кабинет",
@@ -1603,26 +1600,26 @@ async def menu_button(message: Message):
     text = message.text
     user_id = message.from_user.id
     premium = is_premium(user_id)
-    if text == "◈ Купить":
+    if text in ("Тарифы", "◈ Купить"):
         await show(message, plans_text, plans_keyboard)
-    elif text in ("◈ Баланс", "Личный кабинет"):
+    elif text in ("Мой профиль", "◈ Баланс", "Личный кабинет"):
         await message.answer(profile_text(user_id, premium))
-    elif text == "✦ Начать общение":
+    elif text in ("Начать диалог", "✦ Начать общение"):
         await message.answer(
-            "✦ <b>NEVVA AI · ДИАЛОГ</b>\\n"
-            "━━━━━━━━━━━━━━━━━━━━\\n"
-            "Отправьте вопрос или задачу обычным сообщением. Я помогу с текстами, анализом, кодом, расчётами, обучением и идеями.\\n\\n"
+            "✦ <b>NEVVA AI · ДИАЛОГ</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            "Отправьте вопрос или задачу обычным сообщением. Я помогу с текстами, анализом, кодом, расчётами, обучением и идеями.\n\n"
             "<i>/reset — очистить историю диалога.</i>"
         )
-    elif text == "◈ AI-инструменты":
+    elif text in ("AI-инструменты", "◈ AI-инструменты"):
         await message.answer(
-            "🥇 <b>NEVVA AI · 522 ИНСТРУМЕНТА</b>\\n"
+            "🥇 <b>NEVVA AI · 522 ИНСТРУМЕНТА</b>\n"
             "Выберите направление, затем отправьте задачу.",
             reply_markup=tools_keyboard(0),
         )
-    elif text == "Инструкции":
+    elif text in ("Помощь", "Инструкции"):
         await help_command(message)
-    elif text == "Поддержка":
+    elif text in ("Поддержка", "Premium"):
         if SUPPORT_URL:
             await message.answer(f"💬 <a href=\"{escape(SUPPORT_URL)}\">Открыть поддержку</a>")
         else:
