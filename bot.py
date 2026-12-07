@@ -35,7 +35,14 @@ CHANNEL_URL = os.getenv("CHANNEL_URL", "").strip()
 AI_API_KEY = os.getenv("AI_API_KEY", "").strip()
 AI_MODEL = os.getenv("AI_MODEL", "gpt-4o-mini").strip()
 AI_FAST_MODEL = os.getenv("AI_FAST_MODEL", "nvidia/nemotron-3.5-bolt-e4b").strip()
-AI_BASE_URL = os.getenv("AI_BASE_URL", "").strip()
+AI_BASE_URL = os.getenv("AI_BASE_URL", "https://integrate.api.nvidia.com/v1").strip().rstrip("/")
+# Accept either the API base URL or a pasted endpoint URL; the OpenAI SDK appends
+# /chat/completions itself, so keeping that suffix here causes a 404.
+for _endpoint_suffix in ("/chat/completions", "/models"):
+    if AI_BASE_URL.endswith(_endpoint_suffix):
+        AI_BASE_URL = AI_BASE_URL[:-len(_endpoint_suffix)].rstrip("/")
+if "integrate.api.nvidia.com" in AI_BASE_URL and not AI_BASE_URL.endswith("/v1"):
+    AI_BASE_URL += "/v1"
 RUNWAY_API_KEY = os.getenv("RUNWAY_API_KEY", "").strip()
 BASE_SYSTEM_PROMPT = os.getenv("AI_SYSTEM_PROMPT", "Ты умный, тактичный и профессиональный AI-помощник. Отвечай на языке пользователя, поддерживай контекст диалога, объясняй понятно и не выдумывай факты.").strip()
 SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
