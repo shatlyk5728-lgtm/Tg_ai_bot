@@ -84,6 +84,7 @@ db.execute("""CREATE TABLE IF NOT EXISTS users (
 )""")
 db.execute("""CREATE TABLE IF NOT EXISTS chat_history (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP)""")
 db.execute("""CREATE TABLE IF NOT EXISTS premium_access (user_id INTEGER PRIMARY KEY, expires_at TEXT NOT NULL)""")
+db.execute("""CREATE TABLE IF NOT EXISTS daily_usage (user_id INTEGER NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day))""")
 db.commit()
 
 ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=AI_BASE_URL or None) if AI_API_KEY else None
@@ -112,6 +113,30 @@ def is_premium(user_id: int) -> bool:
     except ValueError:
         return False
 
+def daily_limit(user_id: int) -> int:
+    return 20000 if is_premium(user_id) else 200
+
+def daily_used(user_id: int) -> int:
+    today = datetime.now(timezone.utc).date().isoformat()
+    row = db.execute(
+        "SELECT count FROM daily_usage WHERE user_id=? AND day=?",
+        (user_id, today),
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+def consume_daily_request(user_id: int) -> tuple[bool, int, int]:
+    today = datetime.now(timezone.utc).date().isoformat()
+    limit = daily_limit(user_id)
+    db.execute(
+        "INSERT INTO daily_usage(user_id,day,count) VALUES(?,?,1) "
+        "ON CONFLICT(user_id,day) DO UPDATE SET count=count+1 "
+        "WHERE count < ?",
+        (user_id, today, limit),
+    )
+    db.commit()
+    used = daily_used(user_id)
+    return used <= limit, used, limit
+
 def premium_status_text(user_id: int) -> str:
     if ADMIN_ID and user_id == ADMIN_ID:
         return "👑 <b>Premium владельца активен навсегда</b>"
@@ -126,7 +151,8 @@ def welcome(name: str, premium: bool):
         f"{e('gem')} <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
         f"Здравствуйте, <b>{escape(name)}</b>! 👋\n\n"
-        "Ваше персональное AI-пространство для идей, знаний и продуктивной работы.\n\n"
+        "Ваше персональное AI-пространство для идей, знаний и продуктивной работы.\n"
+        f"📊 <b>Ваш лимит:</b> {20000 if premium else 200:,} запросов в день.\n\n"
         "<b>ВОЗМОЖНОСТИ</b>\n"
         "⚡ <b>AI-ассистент</b> — ответы, анализ и идеи\n"
         "✍️ <b>Контент</b> — тексты, переводы и обучение\n"
@@ -236,7 +262,7 @@ async def start(message: Message):
     save_user(user.id, user.first_name or "друг")
     await show(message, lambda premium: welcome(user.first_name or "друг", premium), main_keyboard)
     if ADMIN_ID and user.id == ADMIN_ID:
-        await message.answer("👑 <b>РЕЖИМ ВЛАДЕЛЬЦА</b>\\n\\n💎 Для этого аккаунта NEVVA PREMIUM включён без ограничений.\\n🛠 /stats — статистика.\\n🎟 /grant ID — выдать Premium на 30 дней.")
+        await message.answer("👑 <b>РЕЖИМ ВЛАДЕЛЬЦА</b>\n\n💎 Для этого аккаунта NEVVA PREMIUM включён без ограничений.\n🛠 /stats — статистика.\n🎟 /grant ID — выдать Premium на 30 дней.")
 
 @router.message(Command("help"))
 async def help_command(message: Message):
@@ -262,7 +288,7 @@ async def chat_start(callback: CallbackQuery):
 async def reset_chat(message: Message):
     db.execute("DELETE FROM chat_history WHERE user_id=?", (message.from_user.id,))
     db.commit()
-    await message.answer("🧹 <b>ИСТОРИЯ ОЧИЩЕНА</b>\\n\\nКонтекст предыдущего диалога удалён. Можно начать новую беседу.")
+    await message.answer("🧹 <b>ИСТОРИЯ ОЧИЩЕНА</b>\n\nКонтекст предыдущего диалога удалён. Можно начать новую беседу.")
 
 async def answer_with_ai(message: Message):
     if ai_client is None:
@@ -276,6 +302,16 @@ async def answer_with_ai(message: Message):
     if not prompt:
         return
 
+    allowed, used, limit = consume_daily_request(user_id)
+    if not allowed:
+        await message.answer(
+            f"⏳ <b>Дневной лимит исчерпан</b>\\n\\n"
+            f"Использовано: <b>{limit:,}</b> запросов из <b>{limit:,}</b>.\\n"
+            "Лимит обновится в 00:00 UTC.\\n\\n"
+            "💎 NEVVA PREMIUM — до 20 000 запросов в день."
+        )
+        return
+
     db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "user", prompt))
     db.commit()
     rows = db.execute(
@@ -284,7 +320,7 @@ async def answer_with_ai(message: Message):
     ).fetchall()
     history = [{"role": role, "content": content} for role, content in reversed(rows)]
 
-    progress = await message.answer("🧠 <b>NEVVA AI думает… 10%</b>\\n<code>▰▱▱▱▱▱▱▱▱▱</code>")
+    progress = await message.answer("🧠 <b>NEVVA AI думает… 10%</b>\n<code>▰▱▱▱▱▱▱▱▱▱</code>")
     async def progress_animation():
         percent = 10
         while True:
@@ -292,7 +328,7 @@ async def answer_with_ai(message: Message):
             percent = min(percent + 7, 93)
             bar = "▰" * (percent // 10) + "▱" * (10 - percent // 10)
             try:
-                await progress.edit_text(f"🧠 <b>NEVVA AI думает… {percent}%</b>\\n<code>{bar}</code>")
+                await progress.edit_text(f"🧠 <b>NEVVA AI думает… {percent}%</b>\n<code>{bar}</code>")
             except TelegramBadRequest:
                 pass
     progress_task = asyncio.create_task(progress_animation())
@@ -327,7 +363,7 @@ async def answer_with_ai(message: Message):
 
 @router.callback_query(F.data == "send_proof")
 async def ask_payment_proof(callback: CallbackQuery):
-    await callback.message.answer("🧾 <b>Проверка оплаты</b>\\n\\nОтправь фотографию или скриншот чека следующим сообщением. Я перешлю его владельцу для проверки.")
+    await callback.message.answer("🧾 <b>Проверка оплаты</b>\n\nОтправь фотографию или скриншот чека следующим сообщением. Я перешлю его владельцу для проверки.")
     await callback.answer()
 
 @router.message(F.photo)
