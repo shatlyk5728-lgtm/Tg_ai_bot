@@ -258,12 +258,29 @@ async def answer_with_ai(message: Message):
     ).fetchall()
     history = [{"role": role, "content": content} for role, content in reversed(rows)]
 
+    progress = await message.answer("🧠 <b>NEVVA AI думает… 10%</b>\\n<code>▰▱▱▱▱▱▱▱▱▱</code>")
+    async def progress_animation():
+        percent = 10
+        while True:
+            await asyncio.sleep(1.5)
+            percent = min(percent + 7, 93)
+            bar = "▰" * (percent // 10) + "▱" * (10 - percent // 10)
+            try:
+                await progress.edit_text(f"🧠 <b>NEVVA AI думает… {percent}%</b>\\n<code>{bar}</code>")
+            except TelegramBadRequest:
+                pass
+    progress_task = asyncio.create_task(progress_animation())
     try:
         response = await ai_client.chat.completions.create(
             model=AI_MODEL,
             messages=[{"role": "system", "content": SYSTEM_PROMPT}, *history],
             temperature=0.7,
         )
+        progress_task.cancel()
+        try:
+            await progress.edit_text("🧠 <b>NEVVA AI готов — 100%</b>")
+        except TelegramBadRequest:
+            pass
         answer = (response.choices[0].message.content or "").strip()
         if not answer:
             answer = "Не получилось сформировать ответ. Попробуй задать вопрос иначе."
