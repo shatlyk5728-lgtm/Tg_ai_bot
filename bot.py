@@ -2229,7 +2229,7 @@ async def answer_with_ai(message: Message):
         if not answer:
             answer = "Модель не вернула текстовый ответ. Попробуй переформулировать запрос."
         if file_output:
-            generated = parse_generated_files(answer, allow_plain_text=not website_request)
+            generated = parse_generated_files(answer, allow_plain_text=True)
             if generated:
                 description, files = generated
                 db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "assistant", description))
