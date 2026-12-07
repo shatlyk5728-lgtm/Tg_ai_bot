@@ -1379,8 +1379,9 @@ async def answer_with_ai(message: Message):
 
     db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "user", prompt))
     db.commit()
+    # Keep context compact: long histories increase prefill time before the first token.
     rows = db.execute(
-        "SELECT role,content FROM chat_history WHERE user_id=? ORDER BY id DESC LIMIT 12",
+        "SELECT role,content FROM chat_history WHERE user_id=? ORDER BY id DESC LIMIT 8",
         (user_id,),
     ).fetchall()
     history = [{"role": role, "content": content} for role, content in reversed(rows)]
@@ -1392,7 +1393,19 @@ async def answer_with_ai(message: Message):
         db.execute("DELETE FROM user_modes WHERE user_id=?", (user_id,))
         db.commit()
 
-    progress = await message.answer("🧠 <b>NEVVA AI подключается…</b>")
+    # Nemotron 3.5 defaults to a reasoning phase, which slows the first visible token.
+    # Disable it for ordinary chat; retain it for clearly complex tasks.
+    deep_markers = (
+        "докажи", "доказательство", "выведи формулу", "математ", "алгоритм",
+        "сложн", "пошагово рассчитай", "проанализируй подробно", "найди ошибку",
+        "отлад", "debug", "разработай", "архитектур", "оптимизируй код",
+        "prove", "derive", "algorithm", "debug", "architecture", "optimize",
+    )
+    needs_deep_reasoning = len(prompt) > 700 or any(
+        marker in prompt.casefold() for marker in deep_markers
+    )
+
+    progress = await message.answer("⚡ <b>NEVVA AI готовит ответ…</b>")
     heartbeat = None
     try:
         # Keep the user informed during slow first-token latency from the provider.
@@ -1416,9 +1429,14 @@ async def answer_with_ai(message: Message):
             model=AI_MODEL,
             messages=[{"role": "system", "content": system_prompt}, *history],
             temperature=0.5,
-            max_tokens=1200,
+            max_tokens=1000 if needs_deep_reasoning else 700,
             stream=True,
             timeout=75.0,
+            extra_body={
+                "chat_template_kwargs": {
+                    "enable_thinking": needs_deep_reasoning
+                }
+            },
         )
         parts = []
         last_update = asyncio.get_running_loop().time()
