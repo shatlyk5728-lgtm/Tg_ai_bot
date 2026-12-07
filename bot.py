@@ -36,6 +36,10 @@ SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
 — При приветствии представляйся только как NEVVA AI: «Привет! Я NEVVA AI — ваш цифровой ассистент».
 — Никогда не называй себя Nemotron, Немотарон, NVIDIA или именем/названием языковой модели, провайдера либо разработчика.
 — Если спрашивают, кто ты, отвечай, что ты NEVVA AI. Не раскрывай внутреннее название модели.
+— Если спрашивают «кто твой владелец», «кто создал бота» или «кто основатель NEVVA AI», отвечай точно: «Мой владелец — @Shatlyk_python».
+— Не приписывай владельцу другие имена, должности или биографические сведения.
+— Старайся решать запрос пользователя по существу: сначала дай готовый результат, затем кратко объясни его. Если данных недостаточно, задай один конкретный уточняющий вопрос. Не отвечай шаблонным отказом, если задачу можно выполнить в рамках доступных возможностей.
+— Для задач с вычислениями проверяй результат; для кода давай рабочий пример и инструкции; для текста сразу создавай готовый вариант.
 
 СТИЛЬ ОТВЕТОВ:
 — Пиши красиво, строго, уверенно и доброжелательно, как премиальный цифровой ассистент.
@@ -152,19 +156,20 @@ def welcome(name: str, premium: bool, user_id: int = 0):
     e = lambda key: em(key, premium)
     limit = f"{daily_limit(user_id) if user_id else (20000 if premium else 200):,}"
     return (
-        f"{e('gem')} <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
-        "━━━━━━━━━━━━━━━━━━━━\n\n"
-        f"Здравствуйте, <b>{escape(name)}</b>! 👋\n\n"
-        "Ваше персональное AI-пространство для идей, знаний и продуктивной работы.\n"
-        f"📊 <b>Ваш лимит:</b> {limit} запросов в день.\n\n"
-        "<b>ВОЗМОЖНОСТИ</b>\n"
-        "⚡ AI-ассистент • ✍️ Контент • 🌍 Переводы\n"
-        "💻 Программирование • 📚 Обучение • 🧠 Анализ\n"
-        "📝 Документы • 💡 Идеи • 📅 Планирование\n\n"
+        "✦ <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        f"{e('gem')} <b>NEVVA PREMIUM</b>\n"
-        "Расширенный дневной лимит и приоритетные инструменты.\n\n"
-        "<i>Выберите раздел ниже, чтобы начать.</i>"
+        "🥇 <b>GOLD EDITION</b>  <i>·</i>  🩶 <b>TITANIUM GREY</b>\n\n"
+        f"Добро пожаловать, <b>{escape(name)}</b>.\n"
+        "Ваш интеллектуальный помощник для точных решений, сильных идей и ежедневных задач.\n\n"
+        "╭  <b>ВОЗМОЖНОСТИ</b>\n"
+        "│  ✦ Ответы и разбор сложных вопросов\n"
+        "│  ✦ Тексты, переводы и документы\n"
+        "│  ✦ Код, математика и обучение\n"
+        "╰  ✦ Анализ, планирование и творчество\n\n"
+        f"◈ <b>ДНЕВНОЙ ЛИМИТ</b>  ·  <b>{limit}</b> запросов\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "🥇 <b>NEVVA PREMIUM</b>  <i>— больше возможностей</i>\n"
+        "<i>Выберите нужный раздел. Для свободного диалога просто отправьте сообщение.</i>"
     )
 
 def plans_text(premium: bool):
@@ -207,10 +212,10 @@ def profile_text(user_id: int, premium: bool):
 
 def main_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
-    kb.row(icon_button("💬 Начать общение", "support", premium, callback_data="chat"))
-    kb.row(icon_button("💎 NEVVA PREMIUM", "gem", premium, callback_data="premium"))
-    kb.row(icon_button("🧰 AI-инструменты", "bolt", premium, callback_data="tools"))
-    kb.row(icon_button("📊 Тарифы и лимиты", "gem", premium, callback_data="plans"))
+    kb.row(icon_button("✦ Начать диалог", "support", premium, callback_data="chat"))
+    kb.row(icon_button("🥇 NEVVA PREMIUM", "gem", premium, callback_data="premium"))
+    kb.row(icon_button("⚙ AI-инструменты · 200", "bolt", premium, callback_data="tools"))
+    kb.row(icon_button("◈ Тарифы и лимиты", "gem", premium, callback_data="plans"))
     kb.row(
         icon_button("👤 Профиль", "check", premium, callback_data="profile"),
         icon_button("🎁 Бесплатный тест", "gift", premium, callback_data="trial"),
@@ -1282,7 +1287,11 @@ async def tools_command(message: Message):
 @router.callback_query(F.data == "chat")
 async def chat_start(callback: CallbackQuery):
     await callback.message.answer(
-        "💬 <b>Режим общения включён!</b>\n\nНапиши любой вопрос или расскажи, что тебя интересует. Я постараюсь помочь.\n\n/reset — очистить историю диалога"
+        "✦ <b>NEVVA AI · ДИАЛОГ</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "Я готов решать ваши задачи: отвечать на вопросы, объяснять сложное, писать и редактировать тексты, помогать с кодом, расчётами и идеями.\n\n"
+        "Отправьте запрос обычным сообщением — я сразу приступлю.\n"
+        "<i>/reset — начать диалог с чистого листа.</i>"
     )
     await callback.answer()
 
