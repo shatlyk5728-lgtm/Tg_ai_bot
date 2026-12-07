@@ -2062,7 +2062,7 @@ async def answer_with_ai(message: Message):
         log.warning("Removing previously saved non-chat model %s for user %s", model_row[0], user_id)
         db.execute("DELETE FROM user_models WHERE user_id=?", (user_id,))
         db.commit()
-        selected_model = AI_FAST_MODEL
+        selected_model = WEBSITE_MODEL if website_request else AI_FAST_MODEL
 
     progress = await message.answer("⚡ <b>NEVVA AI готовит ответ…</b>")
     heartbeat = None
