@@ -44,7 +44,8 @@ SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
 
 СТИЛЬ ОТВЕТОВ:
 — Пиши красиво, строго, уверенно и доброжелательно, как премиальный цифровой ассистент.
-— Не используй эмодзи. Стиль строгий и лаконичный; для структуры используй тире, нумерацию и символы ◈ / ✦.
+— Используй уместные эмодзи как понятные визуальные подсказки в интерфейсе и ответах: 🏠 главное меню, 💬 диалог, 🧰 инструменты, 👤 профиль, 💎 Premium, 💳 тарифы и оплата, ⚙️ настройки, 📊 статистика, ✅ успех, ⚠️ предупреждение, ❌ ошибка, ⏳ ожидание, 💡 совет.
+— Добавляй 1–3 эмодзи в заголовки, пункты меню и важные статусы, чтобы человеку было легко ориентироваться. Не ставь эмодзи в каждое предложение и не перегружай текст; для серьёзных тем сохраняй спокойный профессиональный тон.
 — Для длинного ответа используй короткий заголовок, затем аккуратные абзацы и списки.
 — Важное выделяй умеренно, без избытка жирного текста и декоративных символов.
 — Не используй фамильярный, детский или чрезмерно восторженный тон.
@@ -157,20 +158,20 @@ def welcome(name: str, premium: bool, user_id: int = 0):
     e = lambda key: em(key, premium)
     limit = f"{daily_limit(user_id) if user_id else (20000 if premium else 200):,}"
     return (
-        "✦ <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
+        "✨ <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "🥇 <b>GOLD EDITION</b>  <i>·</i>  🩶 <b>TITANIUM GREY</b>\n\n"
-        f"Добро пожаловать, <b>{escape(name)}</b>.\n"
-        "Ваш интеллектуальный помощник для точных решений, сильных идей и ежедневных задач.\n\n"
-        "╭  <b>ВОЗМОЖНОСТИ</b>\n"
-        "│  ✦ Ответы и разбор сложных вопросов\n"
-        "│  ✦ Тексты, переводы и документы\n"
-        "│  ✦ Код, математика и обучение\n"
-        "╰  ✦ Анализ, планирование и творчество\n\n"
-        f"◈ <b>ДНЕВНОЙ ЛИМИТ</b>  ·  <b>{limit}</b> запросов\n"
+        f"👋 Добро пожаловать, <b>{escape(name)}</b>!\n"
+        "🤖 Я NEVVA AI — твой цифровой помощник для идей, учёбы и повседневных задач.\n\n"
+        "🧭 <b>ЧТО Я УМЕЮ</b>\n"
+        "💬 Отвечать на вопросы и объяснять сложное\n"
+        "✍️ Создавать тексты, переводы и документы\n"
+        "💻 Помогать с кодом и математикой\n"
+        "📊 Анализировать и составлять планы\n\n"
+        f"📈 <b>ТВОЙ ДНЕВНОЙ ЛИМИТ</b> · <b>{limit}</b> запросов\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "🥇 <b>NEVVA PREMIUM</b>  <i>— больше возможностей</i>\n"
-        "<i>Выберите нужный раздел. Для свободного диалога просто отправьте сообщение.</i>"
+        "💎 <b>NEVVA PREMIUM</b> · больше возможностей\n"
+        "<i>👇 Выбери раздел в меню ниже или просто напиши мне сообщение.</i>"
     )
 
 def plans_text(premium: bool):
@@ -232,9 +233,9 @@ def profile_text(user_id: int, premium: bool):
 def main_keyboard(premium: bool):
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="Начать диалог"), KeyboardButton(text="AI-инструменты")],
-            [KeyboardButton(text="Мой профиль"), KeyboardButton(text="Premium")],
-            [KeyboardButton(text="Тарифы"), KeyboardButton(text="Помощь")],
+            [KeyboardButton(text="💬 Начать диалог"), KeyboardButton(text="🧰 AI-инструменты")],
+            [KeyboardButton(text="👤 Мой профиль"), KeyboardButton(text="💎 Premium")],
+            [KeyboardButton(text="💳 Тарифы"), KeyboardButton(text="❔ Помощь")],
         ],
         resize_keyboard=True,
         is_persistent=True,
@@ -294,8 +295,13 @@ async def usage_command(message: Message):
 @router.message(Command("help"))
 async def help_command(message: Message):
     await message.answer(
-        "Команды бота:\n/start — главное меню\n/usage — остаток запросов\n/help — помощь\n"
-        "Для связи используй кнопку поддержки в меню."
+        "📚 <b>ПОМОЩЬ NEVVA AI</b>\n\n"
+        "🏠 /start — открыть главное меню\n"
+        "📊 /usage — посмотреть остаток запросов\n"
+        "🧹 /reset — очистить историю диалога\n"
+        "❔ /help — показать эту справку\n\n"
+        "💬 Чтобы начать, нажми «Начать диалог» или просто напиши сообщение.\n"
+        "🧰 Для готовых сценариев открой «AI-инструменты»."
     )
 
 @router.callback_query(F.data == "back")
@@ -1259,8 +1265,8 @@ def tools_keyboard(page: int = 0):
     page = max(0, min(page, total_pages - 1))
     kb = InlineKeyboardBuilder()
     for key, label in TOOL_LABELS[page * per_page:(page + 1) * per_page]:
-        clean_label = re.sub(r"[^\w\s-]", "", label, flags=re.UNICODE).strip()
-        kb.button(text=("◈ " + clean_label)[:60], callback_data=f"tool:{key}")
+        clean_label = label.strip()
+        kb.button(text=("🧩 " + clean_label)[:60], callback_data=f"tool:{key}")
     kb.adjust(2)
     nav = []
     if page > 0:
@@ -1591,6 +1597,7 @@ async def broadcast(message: Message, command: CommandObject, bot: Bot):
 
 @router.message(F.text.in_({
     "Начать диалог", "AI-инструменты", "Мой профиль", "Premium", "Тарифы", "Помощь",
+    "💬 Начать диалог", "🧰 AI-инструменты", "👤 Мой профиль", "💎 Premium", "💳 Тарифы", "❔ Помощь",
     "◈ Купить", "◈ Баланс", "Установить", "Устройства",
     "Инструкции", "Поддержка", "Рефералы", "Подарки",
     "Новости", "Веб-сайт", "Личный кабинет",
@@ -1600,26 +1607,27 @@ async def menu_button(message: Message):
     text = message.text
     user_id = message.from_user.id
     premium = is_premium(user_id)
-    if text in ("Тарифы", "◈ Купить"):
+    if text in ("Тарифы", "◈ Купить", "💳 Тарифы"):
         await show(message, plans_text, plans_keyboard)
-    elif text in ("Мой профиль", "◈ Баланс", "Личный кабинет"):
+    elif text in ("Мой профиль", "◈ Баланс", "Личный кабинет", "👤 Мой профиль"):
         await message.answer(profile_text(user_id, premium))
-    elif text in ("Начать диалог", "✦ Начать общение"):
+    elif text in ("Начать диалог", "✦ Начать общение", "💬 Начать диалог"):
         await message.answer(
-            "✦ <b>NEVVA AI · ДИАЛОГ</b>\n"
+            "💬 <b>NEVVA AI · ДИАЛОГ</b>\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            "Отправьте вопрос или задачу обычным сообщением. Я помогу с текстами, анализом, кодом, расчётами, обучением и идеями.\n\n"
-            "<i>/reset — очистить историю диалога.</i>"
+            "✍️ Напиши вопрос или опиши задачу обычным сообщением.\n"
+            "💡 Я помогу с текстами, анализом, кодом, расчётами, обучением и идеями.\n\n"
+            "🧹 <i>/reset — очистить историю диалога.</i>"
         )
-    elif text in ("AI-инструменты", "◈ AI-инструменты"):
+    elif text in ("AI-инструменты", "◈ AI-инструменты", "🧰 AI-инструменты"):
         await message.answer(
-            "🥇 <b>NEVVA AI · 522 ИНСТРУМЕНТА</b>\n"
-            "Выберите направление, затем отправьте задачу.",
+            "🧰 <b>NEVVA AI · 522 ИНСТРУМЕНТА</b>\n"
+            "🧭 Выбери направление, затем отправь задачу или материал.",
             reply_markup=tools_keyboard(0),
         )
-    elif text in ("Помощь", "Инструкции"):
+    elif text in ("Помощь", "Инструкции", "❔ Помощь"):
         await help_command(message)
-    elif text in ("Поддержка", "Premium"):
+    elif text in ("Поддержка", "Premium", "💎 Premium"):
         if SUPPORT_URL:
             await message.answer(f"💬 <a href=\"{escape(SUPPORT_URL)}\">Открыть поддержку</a>")
         else:
