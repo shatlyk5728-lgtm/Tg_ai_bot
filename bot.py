@@ -2026,19 +2026,32 @@ async def answer_with_ai(message: Message):
                 index += 1
 
         heartbeat = asyncio.create_task(show_wait_status())
-        stream = await ai_client.chat.completions.create(
-            model=selected_model,
-            messages=[{"role": "system", "content": system_prompt}, *history],
-            temperature=0.5,
-            max_tokens=900 if needs_deep_reasoning else 450,
-            stream=True,
-            timeout=75.0,
-            extra_body={
-                "chat_template_kwargs": {
-                    "enable_thinking": needs_deep_reasoning
-                }
-            },
-        )
+        request_messages = [{"role": "system", "content": system_prompt}, *history]
+        try:
+            stream = await ai_client.chat.completions.create(
+                model=selected_model,
+                messages=request_messages,
+                temperature=0.5,
+                max_tokens=900 if needs_deep_reasoning else 450,
+                stream=True,
+                timeout=75.0,
+            )
+        except Exception as model_exc:
+            # A revoked model, unsupported endpoint, or stale selection must not
+            # break the whole bot: retry once with the configured known default.
+            if selected_model == AI_FAST_MODEL or not is_premium(user_id):
+                raise
+            log.warning("Selected model %s failed; retrying with default %s: %s", selected_model, AI_FAST_MODEL, model_exc)
+            db.execute("DELETE FROM user_models WHERE user_id=?", (user_id,))
+            db.commit()
+            stream = await ai_client.chat.completions.create(
+                model=AI_FAST_MODEL,
+                messages=request_messages,
+                temperature=0.5,
+                max_tokens=450,
+                stream=True,
+                timeout=75.0,
+            )
         parts = []
         last_update = asyncio.get_running_loop().time()
         async for chunk in stream:
@@ -2097,15 +2110,53 @@ async def answer_with_ai(message: Message):
 
 
 
+def is_chat_model_id(model: str) -> bool:
+    """Exclude model families that are not intended for chat completions."""
+    value = model.casefold()
+    non_chat_markers = (
+        "embed", "embedding", "rerank", "re-rank", "ranker", "nvclip",
+        "clip-", "whisper", "parakeet", "tts", "asr", "transcribe",
+        "guard", "safety", "pii", "classifier", "reward", "critic",
+        "llava-critic", "cosmos-predict",
+    )
+    return bool(value) and not any(marker in value for marker in non_chat_markers)
+
+
+async def verify_chat_model(model: str):
+    """Probe the exact chat endpoint before saving a model for a user."""
+    base = (AI_BASE_URL or "https://integrate.api.nvidia.com/v1").rstrip("/")
+    headers = {"Authorization": f"Bearer {AI_API_KEY}", "Content-Type": "application/json"}
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": "Reply with OK."}],
+        "max_tokens": 2,
+        "stream": False,
+    }
+    async with httpx.AsyncClient(timeout=35.0) as client:
+        response = await client.post(base + "/chat/completions", headers=headers, json=payload)
+    if response.status_code >= 400:
+        detail = response.text[:350]
+        raise RuntimeError(f"Модель не прошла проверку Chat Completions ({response.status_code}): {detail}")
+    data = response.json()
+    if not data.get("choices"):
+        raise RuntimeError("Модель не вернула ответ через Chat Completions.")
+
+
 async def fetch_available_models():
     if not AI_API_KEY:
         raise RuntimeError("AI_API_KEY не настроен")
-    base = (AI_BASE_URL or "https://api.openai.com/v1").rstrip("/")
+    base = (AI_BASE_URL or "https://integrate.api.nvidia.com/v1").rstrip("/")
     async with httpx.AsyncClient(timeout=20.0) as client:
         response = await client.get(base + "/models", headers={"Authorization": f"Bearer {AI_API_KEY}"})
         response.raise_for_status()
         payload = response.json()
-    return sorted({item.get("id", "") for item in payload.get("data", []) if item.get("id")})
+    # /models may contain embedding, ranking and safety models as well as LLMs.
+    # Keep only chat-capable candidates; each choice is then probed against the
+    # actual /chat/completions endpoint before it is saved.
+    return sorted({
+        item.get("id", "") for item in payload.get("data", [])
+        if item.get("id") and is_chat_model_id(item.get("id", ""))
+    })
 
 
 def models_keyboard(offset: int = 0):
@@ -2176,10 +2227,20 @@ async def set_model_callback(callback: CallbackQuery):
     except (ValueError, IndexError):
         await callback.answer("Список моделей устарел. Открой его заново.", show_alert=True)
         return
+    await callback.answer("Проверяю совместимость модели…")
+    try:
+        await verify_chat_model(model)
+    except Exception as exc:
+        log.warning("Rejected non-chat or unavailable model %s: %s", model, exc)
+        await callback.message.answer(
+            "⚠️ Эта модель не прошла проверку NVIDIA Chat Completions и не будет сохранена.\n"
+            "<code>" + escape(str(exc)[:500]) + "</code>\n\n"
+            "Выбери другую модель из списка."
+        )
+        return
     db.execute("INSERT INTO user_models(user_id,model) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET model=excluded.model", (callback.from_user.id, model))
     db.commit()
-    await callback.answer("Модель сохранена.")
-    await callback.message.answer(f"✓ Выбрана модель <code>{escape(model)}</code>.")
+    await callback.message.answer(f"✓ Модель проверена и выбрана: <code>{escape(model)}</code>.")
 
 
 @router.message(Command("models"))
