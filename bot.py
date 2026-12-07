@@ -96,14 +96,17 @@ def get_user(user_id: int):
 def welcome(name: str, premium: bool):
     e = lambda key: em(key, premium)
     return (
-        f"{e('tree')} <b>Привет, {escape(name)}!</b>\n\n"
-        f"{e('lock')} <b>{escape(BRAND)}</b> — твой личный AI-собеседник.\n\n"
-        f"<b>Что я умею:</b>\n"
-        f"{e('bolt')} отвечать на вопросы и объяснять сложное\n{e('globe')} помогать с идеями и планами\n"
-        f"{e('tv')} писать, переводить и учить\n{e('game')} поддерживать беседу на разные темы\n"
-        f"{e('lock')} помнить контекст текущего диалога\n{e('support')} помогать, когда нужен совет\n\n"
-        f"{e('gem')} <b>Премиум-возможности</b> появятся в следующих обновлениях.\n\n"
-        "Нажми «Начать общение» или просто отправь мне сообщение. ✨"
+        f"{e('gem')} <b>ДОБРО ПОЖАЛОВАТЬ, {escape(name).upper()}!</b>\\n\\n"
+        f"{e('lock')} <b>{escape(BRAND)}</b>\\n"
+        "Ваш персональный AI-ассистент для идей, знаний и повседневных задач.\\n\\n"
+        "<b>ВОЗМОЖНОСТИ</b>\\n"
+        f"{e('bolt')} Ответы на вопросы и объяснение сложных тем\\n"
+        f"{e('globe')} Идеи, планы и практические решения\\n"
+        f"{e('tv')} Тексты, переводы и обучение\\n"
+        f"{e('game')} Общение на разные темы\\n"
+        f"{e('lock')} Сохранение контекста диалога\\n\\n"
+        f"{e('gem')} <b>Премиум-функции</b> — скоро.\\n\\n"
+        "Выберите действие в меню или отправьте сообщение, чтобы начать. ✨"
     )
 
 def plans_text(premium: bool):
@@ -204,7 +207,7 @@ async def chat_start(callback: CallbackQuery):
 async def reset_chat(message: Message):
     db.execute("DELETE FROM chat_history WHERE user_id=?", (message.from_user.id,))
     db.commit()
-    await message.answer("🧹 История диалога очищена. Начнём с чистого листа!")
+    await message.answer("🧹 <b>ИСТОРИЯ ОЧИЩЕНА</b>\\n\\nКонтекст предыдущего диалога удалён. Можно начать новую беседу.")
 
 async def answer_with_ai(message: Message):
     if ai_client is None:
