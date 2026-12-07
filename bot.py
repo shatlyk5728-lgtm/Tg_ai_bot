@@ -1511,15 +1511,30 @@ def wants_file_output(prompt: str) -> bool:
 
 
 def parse_generated_files(answer: str):
-    """Read a strict JSON file bundle returned by the model."""
+    """Parse a JSON bundle or recover a standalone HTML document from a fenced answer."""
     raw = answer.strip()
-    if raw.startswith("```"):
-        raw = re.sub(r"^\`\`\`(?:json)?\s*|\s*\`\`\`$", "", raw, flags=re.I)
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end <= start:
+
+    # Some models ignore the requested JSON envelope and return an explanation
+    # followed by a normal ```html code block. Recover that HTML as a real file.
+    html_blocks = re.findall(r"```(?:html|htm)\s*\n([\s\S]*?)\n?```", raw, flags=re.I)
+    if html_blocks:
+        html = html_blocks[0].strip()
+        if html and re.search(r"<(?:!doctype\s+html|html\b)", html, flags=re.I):
+            return ("HTML-файл подготовлен.", [("index.html", html[:500_000])])
+
+    # Also accept a raw HTML document without Markdown fences.
+    if re.search(r"<(?:!doctype\s+html|html\b)", raw, flags=re.I):
+        html = re.sub(r"^.*?(?=<(?:!doctype\s+html|html\b))", "", raw, count=1, flags=re.I | re.S)
+        html = re.sub(r"\s*```\s*$", "", html).strip()
+        if html:
+            return ("HTML-файл подготовлен.", [("index.html", html[:500_000])])
+
+    # Preferred format: strict JSON file bundle.
+    json_match = re.search(r"\{[\s\S]*\}", raw)
+    if not json_match:
         return None
     try:
-        payload = json.loads(raw[start:end + 1])
+        payload = json.loads(json_match.group(0))
     except json.JSONDecodeError:
         return None
     files = payload.get("files") if isinstance(payload, dict) else None
