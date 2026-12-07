@@ -305,9 +305,9 @@ async def answer_with_ai(message: Message):
     allowed, used, limit = consume_daily_request(user_id)
     if not allowed:
         await message.answer(
-            f"⏳ <b>Дневной лимит исчерпан</b>\\n\\n"
-            f"Использовано: <b>{limit:,}</b> запросов из <b>{limit:,}</b>.\\n"
-            "Лимит обновится в 00:00 UTC.\\n\\n"
+            f"⏳ <b>Дневной лимит исчерпан</b>\n\n"
+            f"Использовано: <b>{limit:,}</b> запросов из <b>{limit:,}</b>.\n"
+            "Лимит обновится в 00:00 UTC.\n\n"
             "💎 NEVVA PREMIUM — до 20 000 запросов в день."
         )
         return
