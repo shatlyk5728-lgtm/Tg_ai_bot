@@ -1530,20 +1530,26 @@ async def send_generated_files(message: Message, files):
 
 
 async def generate_free_cartoon(message: Message, prompt: str):
-    """Create a simple animated storyboard MP4 locally without Runway credits."""
+    """Render a short illustrated cartoon with animated characters and scene-specific backgrounds."""
     if ai_client is None:
         await message.answer("Генератору нужен подключённый AI_API_KEY.")
         return
-    status = await message.answer("Готовлю сценарий и сцены мультфильма…")
+    status = await message.answer("Создаю сценарий, рисую персонажей и собираю мультфильм…")
     video_path = None
     try:
         response = await ai_client.chat.completions.create(
             model=AI_FAST_MODEL or AI_MODEL,
             messages=[
-                {"role": "system", "content": 'Ты сценарист коротких семейных мультфильмов. Ответь только JSON: {"title":"Название","scenes":[{"heading":"Заголовок сцены","description":"Одно-два предложения","dialogue":"Короткая реплика"}]}. Ровно 5 сцен, русский язык, оригинальные персонажи.'},
+                {"role": "system", "content": (
+                    'Создай сценарий короткого мультфильма. Ответь только JSON формата '
+                    '{"title":"Название","hero":"Внешность главного героя","scenes":['
+                    '{"heading":"Короткий заголовок","description":"Что зритель видит в кадре, конкретные визуальные действия","dialogue":"Короткая реплика"}]}. '
+                    'Ровно 5 сцен. В каждой сцене опиши конкретное действие, окружение и эмоцию. '
+                    'Сохраняй одного и того же героя во всех сценах. Русский язык, семейный стиль.'
+                )},
                 {"role": "user", "content": prompt[:2500]},
             ],
-            temperature=0.7, max_tokens=700, timeout=75.0,
+            temperature=0.75, max_tokens=900, timeout=75.0,
         )
         raw = (response.choices[0].message.content or "").strip()
         json_start, json_end = raw.find("{"), raw.rfind("}")
@@ -1554,70 +1560,195 @@ async def generate_free_cartoon(message: Message, prompt: str):
         if not scenes:
             raise ValueError("No scenes returned")
         title = str(story.get("title") or "Мой мультфильм")[:70]
+        hero = str(story.get("hero") or "милый мультяшный герой")[:180]
+
         def render_video():
             from PIL import Image, ImageDraw, ImageFont
             import imageio_ffmpeg
-            width, height, fps = 640, 360, 15
-            palette = [(20,25,39),(27,31,49),(32,27,48),(19,35,46),(35,29,39)]
+            import random
+
+            W, H, FPS = 640, 360, 15
+            rng = random.Random(27)
+            stars = [(rng.randrange(W), rng.randrange(8, 300), rng.choice((1, 2, 3))) for _ in range(90)]
             try:
-                title_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 29)
-                body_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 20)
-                small_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 15)
+                font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+                bold_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+                heading_font = ImageFont.truetype(bold_path, 23)
+                subtitle_font = ImageFont.truetype(font_path, 17)
+                tiny_font = ImageFont.truetype(font_path, 12)
             except OSError:
-                title_font = body_font = small_font = ImageFont.load_default()
-            def wrap(draw, text, font, max_width):
-                words, lines, line = str(text).split(), [], ""
-                for word in words:
-                    candidate = (line + " " + word).strip()
-                    if draw.textbbox((0,0), candidate, font=font)[2] <= max_width:
-                        line = candidate
-                    else:
-                        if line: lines.append(line)
-                        line = word
-                if line: lines.append(line)
-                return lines
+                heading_font = subtitle_font = tiny_font = ImageFont.load_default()
+
+            def rounded(draw, xy, radius, fill, outline=None, width=1):
+                draw.rounded_rectangle(xy, radius=radius, fill=fill, outline=outline, width=width)
+
+            def draw_earth(draw, x, y, r):
+                draw.ellipse((x-r,y-r,x+r,y+r), fill=(45,126,190), outline=(156,224,255), width=4)
+                draw.ellipse((x-r*.62,y-r*.58,x-r*.10,y+r*.10), fill=(67,166,111))
+                draw.ellipse((x+r*.12,y-r*.24,x+r*.65,y+r*.40), fill=(67,166,111))
+                draw.arc((x-r-7,y-r-7,x+r+7,y+r+7), 205, 335, fill=(204,245,255), width=3)
+
+            def draw_hero(draw, cx, cy, scale=1.0):
+                # A consistent, friendly cartoon cat in a little space suit.
+                r = int(34*scale)
+                draw.ellipse((cx-r-12,cy-r-8,cx+r+12,cy+r+27), fill=(224,226,235), outline=(255,220,158), width=3)
+                draw.rounded_rectangle((cx-25*scale,cy+18*scale,cx+25*scale,cy+61*scale), radius=int(16*scale), fill=(229,232,240), outline=(255,220,158), width=3)
+                draw.polygon([(cx-r+2,cy-r+5),(cx-r+3,cy-r-28),(cx-3,cy-r+1)], fill=(238,157,91), outline=(255,224,181))
+                draw.polygon([(cx+3,cy-r+1),(cx+r-3,cy-r-28),(cx+r-2,cy-r+5)], fill=(238,157,91), outline=(255,224,181))
+                draw.ellipse((cx-r,cy-r,cx+r,cy+r), fill=(244,174,105), outline=(255,224,181), width=3)
+                draw.ellipse((cx-17*scale,cy-5*scale,cx-7*scale,cy+9*scale), fill=(35,43,58))
+                draw.ellipse((cx+7*scale,cy-5*scale,cx+17*scale,cy+9*scale), fill=(35,43,58))
+                draw.ellipse((cx-4*scale,cy+8*scale,cx+4*scale,cy+14*scale), fill=(115,58,62))
+                draw.arc((cx-12*scale,cy+7*scale,cx,cy+19*scale), 5, 150, fill=(112,63,56), width=2)
+                draw.arc((cx,cy+7*scale,cx+12*scale,cy+19*scale), 30, 175, fill=(112,63,56), width=2)
+                draw.ellipse((cx-30*scale,cy+23*scale,cx+30*scale,cy+83*scale), outline=(255,214,133), width=3)
+                draw.ellipse((cx-7*scale,cy+33*scale,cx+7*scale,cy+47*scale), fill=(199,155,77))
+                draw.line((cx-13*scale,cy+58*scale,cx-28*scale,cy+70*scale), fill=(224,226,235), width=max(2,int(7*scale)))
+                draw.line((cx+13*scale,cy+58*scale,cx+28*scale,cy+70*scale), fill=(224,226,235), width=max(2,int(7*scale)))
+                draw.ellipse((cx-23*scale,cy+78*scale,cx-4*scale,cy+88*scale), fill=(65,77,99))
+                draw.ellipse((cx+4*scale,cy+78*scale,cx+23*scale,cy+88*scale), fill=(65,77,99))
+
+            def draw_rocket(draw, x, y):
+                draw.ellipse((x-25,y-20,x+25,y+30), fill=(243,241,232), outline=(255,214,133), width=3)
+                draw.polygon([(x-25,y-8),(x,y-54),(x+25,y-8)], fill=(237,239,244), outline=(255,214,133))
+                draw.ellipse((x-10,y-8,x+10,y+12), fill=(83,164,210), outline=(225,245,255), width=3)
+                draw.polygon([(x-23,y+12),(x-42,y+35),(x-16,y+28)], fill=(203,87,78))
+                draw.polygon([(x+23,y+12),(x+42,y+35),(x+16,y+28)], fill=(203,87,78))
+                draw.polygon([(x-12,y+29),(x,y+62),(x+12,y+29)], fill=(255,160,65))
+
+            def scene_kind(text):
+                t = text.casefold()
+                if any(k in t for k in ("метеор", "астероид", "космос", "космич", "звезд", "звёзд", "планет", "кораб", "ракета", "земл")):
+                    return "space"
+                if any(k in t for k in ("лес", "дерев", "цвет", "поля", "парк")):
+                    return "forest"
+                if any(k in t for k in ("море", "океан", "пляж", "подвод", "рыб")):
+                    return "ocean"
+                if any(k in t for k in ("город", "улиц", "дом", "машин")):
+                    return "city"
+                return "fantasy"
+
+            def draw_background(kind, draw, frame_no):
+                if kind == "space":
+                    bg = (9,16,39)
+                elif kind == "forest":
+                    bg = (18,63,55)
+                elif kind == "ocean":
+                    bg = (12,67,104)
+                elif kind == "city":
+                    bg = (35,43,72)
+                else:
+                    bg = (37,34,75)
+                draw.rectangle((0,0,W,H), fill=bg)
+                if kind == "space":
+                    for sx, sy, sr in stars:
+                        twinkle = (frame_no//5 + sx) % 3
+                        draw.ellipse((sx,sy,sx+sr+twinkle%2,sy+sr+twinkle%2), fill=(210,222,255))
+                    draw.ellipse((475,-105,735,155), fill=(71,61,121), outline=(139,124,190), width=3)
+                    draw_earth(draw, 505, 225, 68)
+                elif kind == "forest":
+                    draw.ellipse((460,30,570,140), fill=(247,202,111))
+                    for tx, ty, tr in [(70,230,70),(190,215,90),(540,220,100),(640,245,85)]:
+                        draw.rectangle((tx-8,ty,tx+8,340), fill=(91,65,48))
+                        draw.ellipse((tx-tr,ty-tr,tx+tr,ty+tr//2), fill=(35,112,78))
+                    draw.rectangle((0,300,W,H), fill=(44,112,73))
+                elif kind == "ocean":
+                    draw.ellipse((480,35,580,135), fill=(248,211,128))
+                    draw.rectangle((0,210,W,H), fill=(17,105,145))
+                    for yy in (245,285,325):
+                        draw.arc((20,yy-12,240,yy+22), 180, 350, fill=(117,220,222), width=3)
+                        draw.arc((330,yy-12,620,yy+22), 180, 350, fill=(117,220,222), width=3)
+                elif kind == "city":
+                    draw.rectangle((0,285,W,H), fill=(34,38,57))
+                    for bx, bw, bh in [(20,70,150),(105,90,210),(220,70,125),(420,90,180),(530,75,230)]:
+                        draw.rectangle((bx,285-bh,bx+bw,285), fill=(56,65,91), outline=(119,130,161), width=2)
+                        for wy in range(300-bh,270,30):
+                            for wx in range(bx+12,bx+bw-8,24):
+                                draw.rectangle((wx,wy,wx+8,wy+11), fill=(246,199,112))
+                else:
+                    draw.ellipse((470,28,570,128), fill=(255,199,128))
+                    for x in range(0,W,80):
+                        draw.ellipse((x,260,x+130,390), fill=(66,92,132))
+
             temp = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
             out_path = temp.name
             temp.close()
-            writer = imageio_ffmpeg.write_frames(out_path, (width,height), fps=fps, codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p", macro_block_size=1)
+            writer = imageio_ffmpeg.write_frames(
+                out_path, (W,H), fps=FPS, codec="libx264",
+                pix_fmt_in="rgb24", pix_fmt_out="yuv420p", macro_block_size=1
+            )
             writer.send(None)
             try:
+                total = max(1, len(scenes))
                 for idx, scene in enumerate(scenes):
-                    heading = str(scene.get("heading") or ("Сцена " + str(idx+1)))[:90]
-                    description = str(scene.get("description") or "")[:380]
+                    heading = str(scene.get("heading") or f"Сцена {idx+1}")[:72]
+                    description = str(scene.get("description") or "")[:260]
                     dialogue = str(scene.get("dialogue") or "")[:100]
-                    base = Image.new("RGB", (width,height), palette[idx % len(palette)])
-                    d = ImageDraw.Draw(base)
-                    d.ellipse((440,-110,760,210), fill=(111,79,48))
-                    d.ellipse((-120,245,170,535), fill=(44,62,83))
-                    d.rounded_rectangle((28,24,612,336), radius=24, fill=(14,18,28), outline=(211,164,83), width=2)
-                    d.text((52,46), "NEVVA AI  /  ANIMATED STORY", font=small_font, fill=(220,184,117))
-                    d.text((52,78), heading, font=title_font, fill=(255,220,155))
-                    y = 137
-                    for line in wrap(d, description, body_font, 520)[:4]:
-                        d.text((54,y), line, font=body_font, fill=(240,242,246))
-                        y += 29
-                    if dialogue:
-                        d.rounded_rectangle((48,274,592,316), radius=14, fill=(37,43,56), outline=(112,121,138))
-                        d.text((62,284), dialogue[:70], font=small_font, fill=(255,220,155))
-                    d.text((550,48), str(idx+1) + "/" + str(len(scenes)), font=small_font, fill=(218,187,129))
-                    for frame_no in range(fps*2):
-                        pulse = math.sin((frame_no/(fps*2))*math.pi)
-                        frame = base.copy()
-                        overlay = Image.new("RGBA",(width,height),(0,0,0,0))
-                        od = ImageDraw.Draw(overlay)
-                        od.ellipse((480-int(12*pulse),34-int(12*pulse),530+int(12*pulse),84+int(12*pulse)), outline=(255,210,130,130), width=3)
-                        frame = Image.alpha_composite(frame.convert("RGBA"),overlay).convert("RGB")
-                        writer.send(frame.tobytes())
+                    kind = scene_kind(" ".join((prompt, heading, description)))
+                    for fno in range(FPS*3):
+                        t = fno/(FPS*3)
+                        img = Image.new("RGB",(W,H))
+                        d = ImageDraw.Draw(img)
+                        draw_background(kind,d,idx*FPS*3+fno)
+                        # Motion: the hero travels through the frame and gently bobs.
+                        bob = int(math.sin(t*math.pi*2)*7)
+                        hero_x = int(145 + 300*t + (idx%2)*18)
+                        hero_y = 194 + bob
+                        if kind == "space":
+                            meteor_x = int(570 - 260*t)
+                            meteor_y = int(70 + 80*t)
+                            d.ellipse((meteor_x-18,meteor_y-18,meteor_x+18,meteor_y+18), fill=(255,143,82), outline=(255,218,159), width=2)
+                            d.line((meteor_x+12,meteor_y-12,meteor_x+65,meteor_y-38), fill=(255,167,91), width=8)
+                            draw_rocket(d, 470-int(50*t), 205+int(math.sin(t*6)*5))
+                        elif kind == "forest":
+                            for bx in (350,520):
+                                d.ellipse((bx-24,245,bx+24,292), fill=(246,157,177))
+                                d.line((bx,285,bx,315), fill=(70,145,86), width=4)
+                        elif kind == "ocean":
+                            d.ellipse((440,235,495,290), fill=(247,172,89), outline=(255,222,173), width=3)
+                            d.arc((450,246,485,280), 0, 180, fill=(35,63,91), width=3)
+                        else:
+                            # Small floating story props keep otherwise generic scenes alive.
+                            for px, py in ((430,125),(520,180),(360,80)):
+                                d.ellipse((px-8,py-8,px+8,py+8), fill=(255,211,131))
+                        draw_hero(d, hero_x, hero_y, 0.82)
+                        # Scene title and subtitle stay readable without covering the illustration.
+                        rounded(d,(18,16,622,53),13,(8,13,29,220),outline=(207,164,91),width=1)
+                        d.text((34,24), heading, font=heading_font, fill=(255,224,169))
+                        rounded(d,(18,294,622,346),13,(8,13,29),outline=(111,124,151),width=1)
+                        caption = dialogue or description
+                        words, wrapped, line = caption.split(), [], ""
+                        for word in words:
+                            candidate = (line+" "+word).strip()
+                            if d.textbbox((0,0),candidate,font=subtitle_font)[2] < 565:
+                                line = candidate
+                            else:
+                                if line: wrapped.append(line)
+                                line = word
+                        if line: wrapped.append(line)
+                        d.text((34,302), (wrapped[0] if wrapped else title)[:75], font=subtitle_font, fill=(244,244,248))
+                        if len(wrapped)>1:
+                            d.text((34,324),wrapped[1][:75],font=tiny_font,fill=(213,218,230))
+                        d.text((572,64),f"{idx+1}/{total}",font=tiny_font,fill=(255,218,151))
+                        # Brief fade at the beginning/end of each scene.
+                        fade = min(1.0, t*5, (1-t)*5)
+                        if fade < 1:
+                            overlay = Image.new("RGB",(W,H),(0,0,0))
+                            img = Image.blend(overlay,img, max(0.0,fade))
+                        writer.send(img.tobytes())
             finally:
                 writer.close()
             return out_path
+
         video_path = await asyncio.to_thread(render_video)
-        await message.answer_video(FSInputFile(video_path, filename="nevva_cartoon.mp4"), caption=f"{title}\nМультфильм из {len(scenes)} сцен. Без кредитов Runway.")
-        await status.edit_text("Мультфильм собран и отправлен файлом MP4.")
+        await message.answer_video(
+            FSInputFile(video_path, filename="nevva_cartoon.mp4"),
+            caption=f"{title}\nИллюстрированный мультфильм · 5 сцен · 15 секунд"
+        )
+        await status.edit_text("Готово. Видео MP4 отправлено выше.")
     except Exception:
         log.exception("Free cartoon generation failed")
-        await status.edit_text("Не удалось собрать мультфильм. Попробуй сократить описание сюжета и повторить.")
+        await status.edit_text("Не удалось собрать мультфильм. Ошибка записана — можно попробовать ещё раз.")
     finally:
         if video_path:
             Path(video_path).unlink(missing_ok=True)
