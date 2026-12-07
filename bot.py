@@ -183,6 +183,8 @@ db.execute("""CREATE TABLE IF NOT EXISTS chat_history (id INTEGER PRIMARY KEY AU
 db.execute("""CREATE TABLE IF NOT EXISTS premium_access (user_id INTEGER PRIMARY KEY, expires_at TEXT NOT NULL)""")
 db.execute("""CREATE TABLE IF NOT EXISTS daily_usage (user_id INTEGER NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day))""")
 db.execute("""CREATE TABLE IF NOT EXISTS user_modes (user_id INTEGER PRIMARY KEY, mode TEXT NOT NULL)""")
+db.execute("""CREATE TABLE IF NOT EXISTS user_models (user_id INTEGER PRIMARY KEY, model TEXT NOT NULL)""")
+AVAILABLE_MODELS = []
 db.commit()
 
 ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=AI_BASE_URL or None) if AI_API_KEY else None
@@ -223,6 +225,8 @@ def daily_used(user_id: int) -> int:
     return int(row[0]) if row else 0
 
 def consume_daily_request(user_id: int) -> tuple[bool, int, int]:
+    if ADMIN_ID and user_id == ADMIN_ID:
+        return True, 0, 0
     today = datetime.now(timezone.utc).date().isoformat()
     limit = daily_limit(user_id)
     cursor = db.execute(
@@ -276,7 +280,8 @@ def premium_text(premium: bool):
         "🥇 <b>NEVVA PREMIUM</b>  <i>· GOLD EDITION</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
         "Больше пространства для серьёзных задач и ежедневной работы.\n\n"
-        "◈ <b>20 000 запросов в день</b>\n"
+        "◈ <b>20 000 запросов в день в течение 3 дней</b>\n"
+        "◈ <b>Выбор AI-модели из доступных по API-ключу</b>\n"
         "◈ <b>522 AI-инструмента</b> для разных сценариев\n"
         "◈ <b>Помощь с кодом, текстами, анализом и планированием</b>\n\n"
         "🩶 <i>TITANIUM GREY · спокойный стиль, точные ответы</i>\n"
@@ -285,6 +290,8 @@ def premium_text(premium: bool):
     )
 
 def remaining_requests(user_id: int) -> int:
+    if ADMIN_ID and user_id == ADMIN_ID:
+        return -1
     return max(0, daily_limit(user_id) - daily_used(user_id))
 
 def usage_text(user_id: int) -> str:
@@ -344,6 +351,7 @@ def plans_keyboard(premium: bool):
 
 def premium_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
+    kb.row(icon_button("Выбрать AI-модель", "bolt", premium, callback_data="models"))
     kb.row(icon_button("Отправить скрин оплаты", "gift", premium, callback_data="send_proof"))
     kb.row(icon_button("Выбрать тариф", "gem", premium, callback_data="plans"))
     kb.row(icon_button("Назад в меню", "tree", premium, callback_data="back"))
@@ -393,7 +401,7 @@ async def help_command(message: Message):
     await message.answer(
         "📚 <b>ПОМОЩЬ NEVVA AI</b>\n\n"
         "🏠 /start — открыть главное меню\n"
-        "📊 /usage — посмотреть остаток запросов\n"
+        "📊 /usage — посмотреть остаток запросов\n        "⚙ /models — выбрать AI-модель (Premium)\n"
         "🧹 /reset — очистить историю диалога\n"
         "❔ /help — показать эту справку\n\n"
         "💬 Чтобы начать, нажми «Начать диалог» или просто напиши сообщение.\n"
@@ -1930,7 +1938,7 @@ async def answer_with_ai(message: Message):
             f"⏳ <b>Дневной лимит исчерпан</b>\n\n"
             f"Использовано: <b>{limit:,}</b> запросов из <b>{limit:,}</b>.\n"
             "Лимит обновится в 00:00 UTC.\n\n"
-            "💎 NEVVA PREMIUM — до 20 000 запросов в день."
+            "💎 NEVVA PREMIUM — 20 000 запросов в день на 3 дня."
         )
         return
 
@@ -1970,7 +1978,8 @@ async def answer_with_ai(message: Message):
     needs_deep_reasoning = len(prompt) > 700 or any(
         marker in prompt.casefold() for marker in deep_markers
     )
-    selected_model = AI_MODEL if needs_deep_reasoning else AI_FAST_MODEL
+    model_row = db.execute("SELECT model FROM user_models WHERE user_id=?", (user_id,)).fetchone()
+    selected_model = model_row[0] if is_premium(user_id) and model_row else (AI_MODEL if needs_deep_reasoning else AI_FAST_MODEL)
 
     progress = await message.answer("⚡ <b>NEVVA AI готовит ответ…</b>")
     heartbeat = None
@@ -2062,6 +2071,97 @@ async def answer_with_ai(message: Message):
         await message.answer("Сервис не ответил вовремя или временно недоступен. Попробуй ещё раз через минуту.")
 
 
+
+async def fetch_available_models():
+    if not AI_API_KEY:
+        raise RuntimeError("AI_API_KEY не настроен")
+    base = (AI_BASE_URL or "https://api.openai.com/v1").rstrip("/")
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        response = await client.get(base + "/models", headers={"Authorization": f"Bearer {AI_API_KEY}"})
+        response.raise_for_status()
+        payload = response.json()
+    return sorted({item.get("id", "") for item in payload.get("data", []) if item.get("id")})
+
+
+def models_keyboard(offset: int = 0):
+    kb = InlineKeyboardBuilder()
+    page_size = 15
+    for index, model in enumerate(AVAILABLE_MODELS[offset:offset + page_size], start=offset):
+        kb.row(InlineKeyboardButton(text=model[:60], callback_data=f"setmodel:{index}"))
+    nav = []
+    if offset > 0:
+        nav.append(InlineKeyboardButton(text="← Назад", callback_data=f"models_page:{max(0, offset-page_size)}"))
+    if offset + page_size < len(AVAILABLE_MODELS):
+        nav.append(InlineKeyboardButton(text="Далее →", callback_data=f"models_page:{offset+page_size}"))
+    if nav:
+        kb.row(*nav)
+    kb.row(InlineKeyboardButton(text="Обновить список", callback_data="models"))
+    return kb.as_markup()
+
+
+async def send_models_menu(message: Message, user_id: int, offset: int = 0, refresh: bool = True):
+    global AVAILABLE_MODELS
+    if not is_premium(user_id):
+        await message.answer("Выбор моделей доступен в Premium.")
+        return
+    try:
+        if refresh or not AVAILABLE_MODELS:
+            AVAILABLE_MODELS = await fetch_available_models()
+        if not AVAILABLE_MODELS:
+            await message.answer("Провайдер не вернул список моделей для этого API-ключа.")
+            return
+        row = db.execute("SELECT model FROM user_models WHERE user_id=?", (user_id,)).fetchone()
+        current = row[0] if row else "Автовыбор"
+        await message.answer(
+            "⚙ <b>ВЫБОР AI-МОДЕЛИ</b>\n━━━━━━━━━━━━━━━━━━━━\n"
+            f"Текущая модель: <code>{escape(current)}</code>\n"
+            f"Доступно в API: <b>{len(AVAILABLE_MODELS)}</b>\n\n"
+            "Выбери модель. Фактический доступ зависит от прав и лимитов провайдера.",
+            reply_markup=models_keyboard(offset),
+        )
+    except Exception as exc:
+        log.warning("Model discovery failed: %s", exc)
+        await message.answer("Не удалось получить список моделей. Проверь API-ключ и поддержку /models у провайдера.")
+
+
+@router.callback_query(F.data == "models")
+async def models_callback(callback: CallbackQuery):
+    await send_models_menu(callback.message, callback.from_user.id)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("models_page:"))
+async def models_page_callback(callback: CallbackQuery):
+    try:
+        offset = max(0, int(callback.data.split(":", 1)[1]))
+        await send_models_menu(callback.message, callback.from_user.id, offset, refresh=False)
+    except ValueError:
+        await callback.answer("Некорректная страница.", show_alert=True)
+        return
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("setmodel:"))
+async def set_model_callback(callback: CallbackQuery):
+    if not is_premium(callback.from_user.id):
+        await callback.answer("Выбор модели доступен только в Premium.", show_alert=True)
+        return
+    try:
+        model = AVAILABLE_MODELS[int(callback.data.split(":", 1)[1])]
+    except (ValueError, IndexError):
+        await callback.answer("Список моделей устарел. Открой его заново.", show_alert=True)
+        return
+    db.execute("INSERT INTO user_models(user_id,model) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET model=excluded.model", (callback.from_user.id, model))
+    db.commit()
+    await callback.answer("Модель сохранена.")
+    await callback.message.answer(f"✓ Выбрана модель <code>{escape(model)}</code>.")
+
+
+@router.message(Command("models"))
+async def models_command(message: Message):
+    await send_models_menu(message, message.from_user.id)
+
+
 @router.callback_query(F.data == "send_proof")
 async def ask_payment_proof(callback: CallbackQuery):
     await callback.message.answer("🧾 <b>Проверка оплаты</b>\n\nОтправь фотографию или скриншот чека следующим сообщением. Я перешлю его владельцу для проверки.")
@@ -2102,7 +2202,7 @@ async def grant_command(message: Message, command: CommandObject, bot: Bot):
     except ValueError:
         await message.answer("Использование: /grant TELEGRAM_ID")
         return
-    until = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    until = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
     db.execute(
         "CREATE TABLE IF NOT EXISTS premium_access (user_id INTEGER PRIMARY KEY, expires_at TEXT NOT NULL)"
     )
@@ -2112,9 +2212,9 @@ async def grant_command(message: Message, command: CommandObject, bot: Bot):
         (target_id, until),
     )
     db.commit()
-    await message.answer(f"💎 Premium выдан пользователю <code>{target_id}</code> на 30 дней.")
+    await message.answer(f"💎 Premium выдан пользователю <code>{target_id}</code> на 3 дня · 20 000 запросов в день.")
     try:
-        await bot.send_message(target_id, "💎 <b>NEVVA PREMIUM активирован на 30 дней!</b>")
+        await bot.send_message(target_id, "💎 <b>NEVVA PREMIUM активирован на 3 дня!\nЛимит: 20 000 запросов в день. Модели — в меню Premium.</b>")
     except TelegramForbiddenError:
         pass
 
