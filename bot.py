@@ -100,85 +100,7 @@ def icon_button(label: str, key: str, premium: bool, **kwargs):
     return InlineKeyboardButton(text=label, **kwargs)
 
 
-BRAND_ASSET_DIR = Path("brand_assets")
-BRAND_STICKERS = {"hello":"hello.webp","tools":"tools.webp","premium":"premium.webp","done":"done.webp","thinking":"thinking.webp","help":"help.webp"}
-
-def ensure_brand_assets():
-    """Create original NEVVA stickers locally; no Telegram Premium is required."""
-    try:
-        from PIL import Image, ImageDraw, ImageFont
-    except ImportError:
-        log.warning("Pillow is unavailable; branded stickers are disabled.")
-        return
-    BRAND_ASSET_DIR.mkdir(parents=True, exist_ok=True)
-    font_path="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-    try:
-        title_font=ImageFont.truetype(font_path,43); logo_font=ImageFont.truetype(font_path,62); crown_font=ImageFont.truetype(font_path,35)
-    except OSError:
-        title_font=logo_font=crown_font=ImageFont.load_default()
-    def paint(path,label,mood):
-        im=Image.new("RGBA",(512,512),(0,0,0,0)); d=ImageDraw.Draw(im)
-        d.ellipse((54,34,458,438),fill=(255,178,45,28),outline=(255,190,70,220),width=9)
-        d.ellipse((75,55,437,417),fill=(16,19,25,250),outline=(220,164,64,255),width=11)
-        d.rounded_rectangle((135,294,377,410),radius=52,fill=(29,35,44,255),outline=(199,145,55,255),width=9)
-        d.rounded_rectangle((126,139,386,327),radius=72,fill=(22,27,35,255),outline=(222,171,76,255),width=11)
-        d.rounded_rectangle((96,207,139,273),radius=17,fill=(40,47,57,255),outline=(222,171,76,255),width=7)
-        d.rounded_rectangle((373,207,416,273),radius=17,fill=(40,47,57,255),outline=(222,171,76,255),width=7)
-        if mood=="thinking":
-            d.ellipse((184,215,224,255),fill=(255,194,65,255)); d.ellipse((288,215,328,255),fill=(255,194,65,255))
-            d.arc((222,255,291,301),190,350,fill=(255,194,65,255),width=8)
-            d.text((360,125),"?",font=logo_font,fill=(255,199,74,255),stroke_width=3,stroke_fill=(80,48,12,255))
-        elif mood=="happy":
-            d.arc((177,207,238,261),190,350,fill=(255,196,65,255),width=12); d.arc((274,207,335,261),190,350,fill=(255,196,65,255),width=12)
-        else:
-            d.rounded_rectangle((177,216,239,240),radius=12,fill=(255,190,55,255)); d.rounded_rectangle((273,216,335,240),radius=12,fill=(255,190,55,255))
-        d.polygon([(187,143),(187,87),(235,117),(256,61),(278,117),(326,87),(325,143)],fill=(255,194,59,255),outline=(255,228,147,255))
-        d.rectangle((187,133,325,153),fill=(190,132,39,255),outline=(255,222,126,255),width=4)
-        d.text((229,322),"N",font=logo_font,fill=(255,194,59,255),stroke_width=2,stroke_fill=(80,48,12,255))
-        if mood=="premium":
-            d.ellipse((350,295,430,375),fill=(25,29,38,255),outline=(255,198,65,255),width=7); d.text((365,304),"★",font=crown_font,fill=(255,204,77,255))
-        elif mood=="done": d.line((365,260,395,290,445,220),fill=(109,230,154,255),width=16)
-        elif mood=="help":
-            d.ellipse((357,293,430,366),outline=(255,198,65,255),width=8); d.text((377,292),"?",font=logo_font,fill=(255,198,65,255))
-        box=d.textbbox((0,0),label,font=title_font,stroke_width=2); tw=box[2]-box[0]
-        d.rounded_rectangle((256-tw//2-24,430,256+tw//2+24,492),radius=22,fill=(13,16,21,248),outline=(237,180,65,255),width=5)
-        d.text((256-tw//2,435),label,font=title_font,fill=(255,211,119,255),stroke_width=2,stroke_fill=(74,43,9,255))
-        im.save(path,"WEBP",lossless=True,method=6)
-    specs={"hello":("Привет!","happy"),"tools":("Помогу!","default"),"premium":("Premium","premium"),"done":("Готово!","done"),"thinking":("Думаю…","thinking"),"help":("На связи!","help")}
-    for key,(label,mood) in specs.items():
-        target=BRAND_ASSET_DIR/BRAND_STICKERS[key]
-        if not target.exists(): paint(target,label,mood)
-    gif_path=BRAND_ASSET_DIR/"nevva_animated.gif"; webm_path=BRAND_ASSET_DIR/"nevva_animated.webm"
-    if not gif_path.exists() and not webm_path.exists():
-        frames=[]
-        for i in range(40):
-            frame=Image.new("RGBA",(512,512),(0,0,0,0)); d=ImageDraw.Draw(frame); pulse=(math.sin(2*math.pi*i/40)+1)/2
-            d.ellipse((78-int(5*pulse),48-int(5*pulse),434+int(5*pulse),404+int(5*pulse)),outline=(255,190,65,190),width=10)
-            d.rounded_rectangle((135,290,377,410),radius=52,fill=(29,35,44,255),outline=(199,145,55,255),width=9)
-            d.rounded_rectangle((126,139,386,327),radius=72,fill=(22,27,35,255),outline=(222,171,76,255),width=11)
-            d.rounded_rectangle((177,216,239,240),radius=12,fill=(255,int(170+80*pulse),55,255))
-            d.rounded_rectangle((273,216,335,240),radius=12,fill=(255,int(170+80*pulse),55,255))
-            cy=int(12*math.sin(2*math.pi*i/40))
-            d.polygon([(187,143+cy),(187,87+cy),(235,117+cy),(256,61+cy),(278,117+cy),(326,87+cy),(325,143+cy)],fill=(255,194,59,255))
-            d.rectangle((187,133+cy,325,153+cy),fill=(190,132,39,255)); d.text((229,322),"N",font=logo_font,fill=(255,194,59,255))
-            frames.append(frame)
-        frames[0].save(gif_path,save_all=True,append_images=frames[1:],duration=50,loop=0,disposal=2)
-    if shutil.which("ffmpeg") and gif_path.exists() and not webm_path.exists():
-        try:
-            subprocess.run(["ffmpeg","-y","-i",str(gif_path),"-an","-c:v","libvpx-vp9","-pix_fmt","yuva420p","-b:v","0","-crf","35","-t","2","-metadata:s:v:0","alpha_mode=1",str(webm_path)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        except Exception: log.warning("Animated WebM encoding failed; GIF fallback will be used.")
-
-async def send_brand_sticker(message: Message, kind: str="hello", animated: bool=False):
-    try:
-        if animated:
-            webm=BRAND_ASSET_DIR/"nevva_animated.webm"; gif=BRAND_ASSET_DIR/"nevva_animated.gif"
-            if webm.exists(): await message.answer_sticker(FSInputFile(str(webm)))
-            elif gif.exists(): await message.answer_animation(FSInputFile(str(gif)))
-            return
-        path=BRAND_ASSET_DIR/BRAND_STICKERS.get(kind,BRAND_STICKERS["hello"])
-        if path.exists(): await message.answer_sticker(FSInputFile(str(path)))
-    except Exception: log.exception("Could not send NEVVA brand sticker: %s",kind)
-
+# Старые цветные стикеры и анимации удалены в рамках перехода на TITANIUM GRAY.
 
 DB_PATH = os.getenv("DATABASE_PATH", "bot.db")
 db = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -411,8 +333,6 @@ async def start(message: Message):
     user = message.from_user
     save_user(user.id, user.first_name or "друг")
     await show(message, lambda premium: welcome(user.first_name or "друг", premium, user.id), main_keyboard)
-    await send_brand_sticker(message, "hello")
-    await send_brand_sticker(message, animated=True)
     if ADMIN_ID and user.id == ADMIN_ID:
         await message.answer("👑 <b>РЕЖИМ ВЛАДЕЛЬЦА</b>\n\n💎 Для этого аккаунта NEVVA PREMIUM включён без ограничений.\n🛠 /stats — статистика.\n🎟 /grant ID — выдать Premium на 30 дней.")
 
@@ -432,8 +352,6 @@ async def help_command(message: Message):
         "💬 Чтобы начать, нажми «Начать диалог» или просто напиши сообщение.\n"
         "🧰 Для готовых сценариев открой «AI-инструменты»."
     )
-    await send_brand_sticker(message, "help")
-
 @router.callback_query(F.data == "back")
 async def back(callback: CallbackQuery):
     # ReplyKeyboardMarkup cannot be attached to editMessageText.
@@ -2338,19 +2256,16 @@ async def my_id(message: Message):
 @router.callback_query(F.data == "premium")
 async def premium(callback: CallbackQuery):
     await show(callback.message, premium_text, premium_keyboard, edit=True)
-    await send_brand_sticker(callback.message, "premium")
     await callback.answer()
 
 @router.callback_query(F.data == "plans")
 async def plans(callback: CallbackQuery):
     await show(callback.message, plans_text, plans_keyboard, edit=True)
-    await send_brand_sticker(callback.message, "done")
     await callback.answer()
 
 @router.callback_query(F.data == "profile")
 async def profile(callback: CallbackQuery):
     await show(callback.message, lambda premium: profile_text(callback.from_user.id, premium), back_keyboard, edit=True)
-    await send_brand_sticker(callback.message, "hello")
     await callback.answer()
 
 @router.callback_query(F.data == "trial")
@@ -2428,7 +2343,6 @@ async def menu_button(message: Message):
         await show(message, plans_text, plans_keyboard)
     elif text in ("Мой профиль", "◈ Баланс", "Личный кабинет", "👤 Мой профиль", "● Мой профиль"):
         await message.answer(profile_text(user_id, premium))
-        await send_brand_sticker(message, "hello")
     elif text in ("Начать диалог", "✦ Начать общение", "💬 Начать диалог", "● Начать диалог"):
         await message.answer(
             "💬 <b>NEVVA AI · ДИАЛОГ</b>\n"
@@ -2448,12 +2362,10 @@ async def menu_button(message: Message):
             "🧭 Выбери направление, затем отправь задачу или материал.",
             reply_markup=tools_keyboard(0),
         )
-        await send_brand_sticker(message, "tools")
     elif text in ("Помощь", "Инструкции", "❔ Помощь", "◼ Помощь"):
         await help_command(message)
     elif text in ("Premium", "💎 Premium", "◆ Premium"):
         await show(message, premium_text, premium_keyboard)
-        await send_brand_sticker(message, "premium")
     elif text == "◼ Сменить модель":
         await send_models_menu(message, user_id)
     elif text == "Поддержка":
@@ -2495,7 +2407,6 @@ async def unknown_message(message: Message):
         await answer_with_ai(message)
 
 async def main():
-    ensure_brand_assets()
     if not BOT_TOKEN:
         raise RuntimeError("Не задан BOT_TOKEN. Добавь его в Railway → Variables.")
     bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
