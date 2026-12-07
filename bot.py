@@ -1755,80 +1755,150 @@ async def generate_free_cartoon(message: Message, prompt: str):
 
 
 async def generate_runway_video(message: Message, prompt: str):
+    """Generate an actual AI video through Runway; never substitute vector slides."""
     if not RUNWAY_API_KEY:
-        await message.answer("🎬 Генератор видео не настроен: добавь RUNWAY_API_KEY в Railway → Variables.")
+        await message.answer("Для настоящего мультфильма нужен подключённый видеогенератор Runway. Сейчас ключ не настроен.")
         return
-    status = await message.answer("🎬 Запускаю генерацию короткого видеоклипа. Это может занять несколько минут; сервис использует платные кредиты Runway.")
-    headers = {"Authorization": f"Bearer {RUNWAY_API_KEY}", "X-Runway-Version": "2024-11-06", "Content-Type": "application/json"}
-    payload = {"model": "seedance2_5", "promptText": prompt[:1000], "ratio": "1280:720", "duration": 5}
+
+    status = await message.answer(
+        "Подготавливаю режиссёрский промпт и запускаю генерацию настоящего анимационного видео. "
+        "Это может занять несколько минут; Runway списывает платные кредиты только при запуске генерации."
+    )
+    headers = {
+        "Authorization": f"Bearer {RUNWAY_API_KEY}",
+        "X-Runway-Version": "2024-11-06",
+        "Content-Type": "application/json",
+    }
+    video_path = None
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post("https://api.dev.runwayml.com/v1/text_to_video", headers=headers, json=payload)
+        # Expand a short user idea into a coherent cinematic animation brief.
+        cinematic_prompt = prompt.strip()[:1000]
+        if ai_client is not None:
+            try:
+                brief = await ai_client.chat.completions.create(
+                    model=AI_FAST_MODEL or AI_MODEL,
+                    messages=[
+                        {
+                            "role": "system",
+                            "content": (
+                                "Ты режиссёр полнометражной 3D-анимации. Преврати идею пользователя "
+                                "в один точный англоязычный prompt для text-to-video модели. "
+                                "Опиши одного и того же героя с неизменной внешностью, понятную "
+                                "завязку, последовательность из 3-4 связанных действий, кульминацию "
+                                "и эмоциональный финал. Требуй качественную студийную 3D character "
+                                "animation, выразительную мимику, естественную физику, детальную "
+                                "среду, кинематографический свет, плавные движения камеры и "
+                                "непрерывность персонажа. Не делай слайд-шоу, постер, титры, "
+                                "статичные карточки или текст на экране. Верни только prompt "
+                                "до 950 символов."
+                            ),
+                        },
+                        {"role": "user", "content": prompt[:2500]},
+                    ],
+                    temperature=0.65,
+                    max_tokens=420,
+                    timeout=75.0,
+                )
+                expanded = (brief.choices[0].message.content or "").strip()
+                if expanded:
+                    cinematic_prompt = expanded[:950]
+            except Exception:
+                log.exception("Could not expand cartoon prompt; using the user's description")
+
+        payload = {
+            "model": "seedance2_5",
+            "promptText": cinematic_prompt,
+            "ratio": "1280:720",
+            "duration": 15,
+        }
+
+        async with httpx.AsyncClient(timeout=180.0) as client:
+            response = await client.post(
+                "https://api.dev.runwayml.com/v1/text_to_video",
+                headers=headers,
+                json=payload,
+            )
             if response.status_code >= 400:
-                log.error("Runway create task failed: %s %s", response.status_code, response.text[:1200])
+                log.error("Runway create task failed: %s %s", response.status_code, response.text[:1600])
                 try:
                     error_data = response.json()
                 except ValueError:
                     error_data = {}
-                runway_error = str(error_data.get("error", "")).lower()
-                if "not have enough credits" in runway_error or "insufficient credits" in runway_error:
-                    user_error = (
-                        "Недостаточно кредитов Runway для создания видео. "
-                        "Пополните баланс в аккаунте Runway и повторите запрос. "
-                        "Кнопка «Создать мультфильм» уже доступна в главном меню."
+                error_text = json.dumps(error_data, ensure_ascii=False).lower()
+                if "not have enough credits" in error_text or "insufficient credits" in error_text or "credits" in error_text and response.status_code in (402, 403):
+                    await status.edit_text(
+                        "Для настоящего мультфильма Runway сообщил, что на балансе недостаточно кредитов. "
+                        "Я не стал подменять генерацию примитивной заставкой. Пополните баланс Runway "
+                        "и повторите запрос — тогда бот создаст настоящее AI-видео."
                     )
                 else:
-                    user_error = (
-                        "Runway отклонил запрос на создание видео. "
-                        "Попробуйте изменить описание или проверьте настройки и доступность модели в Runway."
+                    await status.edit_text(
+                        "Runway не принял задачу генерации. Подробности сохранены в журнале; "
+                        "это не будет заменено схематичной анимацией."
                     )
-                await status.edit_text(user_error)
                 return
+
             task = response.json()
             task_id = task.get("id")
             if not task_id:
-                await status.edit_text("⚠️ Runway не вернул номер задачи генерации.")
-                return
-            await status.edit_text("🎞️ Клип создаётся… Я сообщу, когда видео будет готово.")
+                raise RuntimeError(f"Runway returned no task id: {str(task)[:1000]}")
+
+            await status.edit_text(
+                "Генерируется мультфильм в видеомодели. Обычно это занимает несколько минут; "
+                "я дождусь готового MP4."
+            )
             result = None
-            for attempt in range(120):
+            for attempt in range(180):
                 await asyncio.sleep(5)
-                poll = await client.get(f"https://api.dev.runwayml.com/v1/tasks/{task_id}", headers=headers)
+                poll = await client.get(
+                    f"https://api.dev.runwayml.com/v1/tasks/{task_id}",
+                    headers=headers,
+                )
                 if poll.status_code >= 400:
-                    log.error("Runway task poll failed: %s %s", poll.status_code, poll.text[:1000])
-                    break
+                    log.error("Runway task poll failed: %s %s", poll.status_code, poll.text[:1200])
+                    raise RuntimeError(f"Runway polling failed with HTTP {poll.status_code}")
                 result = poll.json()
                 state = result.get("status")
                 if state == "SUCCEEDED":
                     break
                 if state in ("FAILED", "CANCELED"):
-                    log.error("Runway task ended: %s", str(result)[:1500])
-                    await status.edit_text("❌ Не удалось создать видео. Попробуй изменить сценарий или проверить кредиты Runway.")
-                    return
+                    log.error("Runway task ended: %s", str(result)[:1600])
+                    raise RuntimeError(f"Runway task ended with status {state}")
             else:
-                await status.edit_text("⏳ Генерация ещё выполняется. Попробуй позже; задача Runway продолжает обрабатываться.")
+                await status.edit_text(
+                    "Генерация всё ещё выполняется на стороне Runway. Задача не отменена; "
+                    "проверьте бота немного позже."
+                )
                 return
-            urls = result.get("output") or []
+
+            urls = (result or {}).get("output") or []
             video_url = urls[0] if isinstance(urls, list) and urls else None
             if not video_url:
-                await status.edit_text("⚠️ Задача завершилась, но ссылка на видео не найдена.")
-                return
-            video_response = await client.get(video_url, timeout=180.0)
+                raise RuntimeError(f"Runway succeeded without output URL: {str(result)[:1000]}")
+
+            video_response = await client.get(video_url, timeout=240.0)
             video_response.raise_for_status()
             with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp:
                 tmp.write(video_response.content)
                 video_path = tmp.name
-            try:
-                await status.edit_text("✅ Видео готово! Отправляю файл…")
-                await message.answer_video(FSInputFile(video_path, filename="nevva_cartoon_clip.mp4"), caption="🎬 Короткий клип NEVVA AI · 5 секунд")
-            finally:
-                Path(video_path).unlink(missing_ok=True)
+
+        await message.answer_video(
+            FSInputFile(video_path, filename="nevva_cartoon.mp4"),
+            caption="NEVVA AI · AI-мультфильм · 15 секунд · MP4",
+        )
+        await status.edit_text("Готово. Настоящее видео, созданное видеомоделью, отправлено выше.")
     except Exception:
-        log.exception("Runway video generation failed")
+        log.exception("Runway cartoon generation failed")
         try:
-            await status.edit_text("⚠️ Ошибка при генерации или отправке видео. Проверь журнал сервиса и попробуй ещё раз.")
+            await status.edit_text(
+                "Не удалось получить готовое видео от Runway. Ошибка записана; "
+                "бот не будет отправлять вместо мультфильма простую графическую заставку."
+            )
         except Exception:
             pass
+    finally:
+        if video_path:
+            Path(video_path).unlink(missing_ok=True)
 
 
 async def answer_with_ai(message: Message):
@@ -2156,7 +2226,7 @@ async def menu_button(message: Message):
     elif text == "Создать мультфильм":
         PENDING_CARTOON_PROMPTS.add(user_id)
         await message.answer(
-            "<b>СОЗДАНИЕ МУЛЬТФИЛЬМА</b>\\n━━━━━━━━━━━━━━━━━━━━\\nОпиши мультфильм одним сообщением: персонажи, действие, стиль анимации и настроение.\\n\\nЯ подготовлю сценарий из пяти сцен и соберу простой анимированный мультфильм в MP4 прямо на сервере. Этот режим не расходует кредиты Runway.\\n\\nОтправь описание мультфильма следующим сообщением."
+            "<b>СОЗДАНИЕ МУЛЬТФИЛЬМА</b>\\n━━━━━━━━━━━━━━━━━━━━\\nОпиши историю, героев и желаемый стиль. Я подготовлю режиссёрский prompt и отправлю задачу в видеомодель Runway для создания настоящего анимационного видео длительностью около 15 секунд.\\n\\nВажно: генерация использует платные кредиты Runway. Если кредитов недостаточно, бот честно сообщит об этом и не пришлёт вместо мультфильма схематичную заставку.\\n\\nОтправь описание мультфильма следующим сообщением."
         )
     elif text in ("AI-инструменты", "◈ AI-инструменты", "🧰 AI-инструменты"):
         await message.answer(
@@ -2203,7 +2273,7 @@ async def unknown_message(message: Message):
         user_id = message.from_user.id
         if user_id in PENDING_CARTOON_PROMPTS:
             PENDING_CARTOON_PROMPTS.discard(user_id)
-            await generate_free_cartoon(message, message.text.strip())
+            await generate_runway_video(message, message.text.strip())
             return
         save_user(user_id, message.from_user.first_name or "друг")
         await answer_with_ai(message)
