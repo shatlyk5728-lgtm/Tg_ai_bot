@@ -1313,6 +1313,17 @@ async def answer_with_ai(message: Message):
     if not prompt:
         return
 
+    # Answer ownership questions deterministically, without spending an AI request.
+    owner_question = prompt.casefold()
+    owner_phrases = (
+        "кто твой владелец", "кто владелец бота", "кто владелец nevva",
+        "кто создал nevva", "кто создал этого бота", "кто основатель nevva",
+        "кто тебя создал", "кто хозяин бота",
+    )
+    if any(phrase in owner_question for phrase in owner_phrases):
+        await message.answer("🥇 Мой владелец — @Shatlyk_python.")
+        return
+
     allowed, used, limit = consume_daily_request(user_id)
     if not allowed:
         await message.answer(
