@@ -1546,7 +1546,10 @@ async def generate_free_cartoon(message: Message, prompt: str):
             temperature=0.7, max_tokens=700, timeout=75.0,
         )
         raw = (response.choices[0].message.content or "").strip()
-        story = json.loads(raw)
+        json_start, json_end = raw.find("{"), raw.rfind("}")
+        if json_start < 0 or json_end <= json_start:
+            raise ValueError("AI did not return valid storyboard JSON")
+        story = json.loads(raw[json_start:json_end + 1])
         scenes = story.get("scenes", [])[:5]
         if not scenes:
             raise ValueError("No scenes returned")
