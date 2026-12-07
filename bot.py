@@ -96,17 +96,19 @@ def get_user(user_id: int):
 def welcome(name: str, premium: bool):
     e = lambda key: em(key, premium)
     return (
-        f"{e('gem')} <b>ДОБРО ПОЖАЛОВАТЬ, {escape(name).upper()}!</b>\\n\\n"
-        f"{e('lock')} <b>{escape(BRAND)}</b>\\n"
-        "Ваш персональный AI-ассистент для идей, знаний и повседневных задач.\\n\\n"
+        f"{e('gem')} <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\\n"
+        "━━━━━━━━━━━━━━━━━━━━\\n\\n"
+        f"Здравствуйте, <b>{escape(name)}</b>! 👋\\n\\n"
+        "Ваш персональный AI-пространство для идей, знаний и продуктивной работы.\\n\\n"
         "<b>ВОЗМОЖНОСТИ</b>\\n"
-        f"{e('bolt')} Ответы на вопросы и объяснение сложных тем\\n"
-        f"{e('globe')} Идеи, планы и практические решения\\n"
-        f"{e('tv')} Тексты, переводы и обучение\\n"
-        f"{e('game')} Общение на разные темы\\n"
-        f"{e('lock')} Сохранение контекста диалога\\n\\n"
-        f"{e('gem')} <b>Премиум-функции</b> — скоро.\\n\\n"
-        "Выберите действие в меню или отправьте сообщение, чтобы начать. ✨"
+        "⚡ <b>AI-ассистент</b> — ответы, анализ и идеи\\n"
+        "✍️ <b>Контент</b> — тексты, переводы и обучение\\n"
+        "💻 <b>Программирование</b> — код, разбор и исправление ошибок\\n"
+        "🧠 <b>Диалог</b> — контекст и персональные рекомендации\\n\\n"
+        "━━━━━━━━━━━━━━━━━━━━\\n"
+        f"{e('gem')} <b>NEVVA PREMIUM</b>\\n"
+        "Видео по текстовому описанию и расширенные инструменты для работы с кодом.\\n\\n"
+        "<i>Выберите раздел ниже, чтобы продолжить.</i>"
     )
 
 def plans_text(premium: bool):
@@ -115,6 +117,22 @@ def plans_text(premium: bool):
     lines.extend(f"{e('check')} {escape(title)} — <b>{price} ₽</b>" for title, price in PLANS)
     lines.append("\nОплата пока не подключена. Выбери тариф, чтобы увидеть информацию.")
     return "\n".join(lines)
+
+def premium_text(premium: bool):
+    return (
+        "💎 <b>NEVVA PREMIUM</b>\\n"
+        "━━━━━━━━━━━━━━━━━━━━\\n\\n"
+        "Больше возможностей для творчества и работы.\\n\\n"
+        "🎬 <b>AI-видео</b>\\n"
+        "Создание роликов по текстовому описанию.\\n\\n"
+        "💻 <b>AI-разработка</b>\\n"
+        "Написание кода, поиск ошибок, объяснение и доработка проектов.\\n\\n"
+        "⚡ <b>Расширенный AI</b>\\n"
+        "Помощь в сложных задачах и работе с идеями.\\n\\n"
+        "━━━━━━━━━━━━━━━━━━━━\\n"
+        "ℹ️ Оплата цифровых функций в Telegram проводится через Stars. "
+        "Подключение оплаты и видеогенератора — следующий этап настройки."
+    )
 
 def profile_text(user_id: int, premium: bool):
     e = lambda key: em(key, premium)
@@ -130,7 +148,7 @@ def profile_text(user_id: int, premium: bool):
 def main_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
     kb.row(icon_button("💬 Начать общение", "support", premium, callback_data="chat"))
-    kb.row(icon_button("Тарифы", "gem", premium, callback_data="plans"))
+    kb.row(icon_button("💎 NEVVA PREMIUM", "gem", premium, callback_data="premium"))\n    kb.row(icon_button("Тарифы", "gem", premium, callback_data="plans"))
     kb.row(
         icon_button("Профиль", "check", premium, callback_data="profile"),
         icon_button("Бесплатный тест", "gift", premium, callback_data="trial"),
@@ -151,6 +169,12 @@ def plans_keyboard(premium: bool):
     for index, (title, price) in enumerate(PLANS):
         kb.row(icon_button(f"{title} — {price} ₽", "gem", premium, callback_data=f"buy:{index}"))
     kb.row(icon_button("Назад", "tree", premium, callback_data="back"))
+    return kb.as_markup()
+
+def premium_keyboard(premium: bool):
+    kb = InlineKeyboardBuilder()
+    kb.row(icon_button("Выбрать тариф", "gem", premium, callback_data="plans"))
+    kb.row(icon_button("Назад в меню", "tree", premium, callback_data="back"))
     return kb.as_markup()
 
 def back_keyboard(premium: bool):
@@ -245,6 +269,11 @@ async def answer_with_ai(message: Message):
     except Exception:
         log.exception("AI response failed")
         await message.answer("⚠️ Сейчас не удалось получить ответ от AI. Попробуй немного позже.")
+
+@router.callback_query(F.data == "premium")
+async def premium(callback: CallbackQuery):
+    await show(callback.message, premium_text, premium_keyboard, edit=True)
+    await callback.answer()
 
 @router.callback_query(F.data == "plans")
 async def plans(callback: CallbackQuery):
