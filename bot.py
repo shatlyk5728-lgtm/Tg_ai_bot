@@ -94,6 +94,25 @@ def get_user(user_id: int):
         "SELECT name, joined, trial_used FROM users WHERE id=?", (user_id,)
     ).fetchone()
 
+def is_premium(user_id: int) -> bool:
+    if ADMIN_ID and user_id == ADMIN_ID:
+        return True
+    row = db.execute("SELECT expires_at FROM premium_access WHERE user_id=?", (user_id,)).fetchone()
+    if not row:
+        return False
+    try:
+        return datetime.fromisoformat(row[0]) > datetime.now(timezone.utc)
+    except ValueError:
+        return False
+
+def premium_status_text(user_id: int) -> str:
+    if ADMIN_ID and user_id == ADMIN_ID:
+        return "👑 <b>Premium владельца активен навсегда</b>"
+    row = db.execute("SELECT expires_at FROM premium_access WHERE user_id=?", (user_id,)).fetchone()
+    if row and is_premium(user_id):
+        return "💎 <b>Premium активен до:</b> " + escape(row[0][:10])
+    return "🔹 <b>Бесплатный тариф</b>"
+
 def welcome(name: str, premium: bool):
     e = lambda key: em(key, premium)
     return (
