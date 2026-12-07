@@ -417,7 +417,8 @@ async def help_command(message: Message):
     await message.answer(
         "📚 <b>ПОМОЩЬ NEVVA AI</b>\n\n"
         "🏠 /start — открыть главное меню\n"
-        "📊 /usage — посмотреть остаток запросов\n        "⚙ /models — выбрать AI-модель (Premium)\n"
+        "📊 /usage — посмотреть остаток запросов\n"
+        "⚙ /models — выбрать AI-модель (Premium)\n"
         "🧹 /reset — очистить историю диалога\n"
         "❔ /help — показать эту справку\n\n"
         "💬 Чтобы начать, нажми «Начать диалог» или просто напиши сообщение.\n"
