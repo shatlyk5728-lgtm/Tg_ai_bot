@@ -2039,7 +2039,7 @@ async def answer_with_ai(message: Message):
         except Exception as model_exc:
             # A revoked model, unsupported endpoint, or stale selection must not
             # break the whole bot: retry once with the configured known default.
-            if selected_model == AI_FAST_MODEL or not is_premium(user_id):
+            if selected_model == AI_FAST_MODEL:
                 raise
             log.warning("Selected model %s failed; retrying with default %s: %s", selected_model, AI_FAST_MODEL, model_exc)
             db.execute("DELETE FROM user_models WHERE user_id=?", (user_id,))
