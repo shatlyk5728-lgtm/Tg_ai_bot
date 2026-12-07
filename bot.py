@@ -77,6 +77,7 @@ db.execute("""CREATE TABLE IF NOT EXISTS users (
     trial_used INTEGER NOT NULL DEFAULT 0
 )""")
 db.execute("""CREATE TABLE IF NOT EXISTS chat_history (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP)""")
+db.execute("""CREATE TABLE IF NOT EXISTS premium_access (user_id INTEGER PRIMARY KEY, expires_at TEXT NOT NULL)""")
 db.commit()
 
 ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=AI_BASE_URL or None) if AI_API_KEY else None
@@ -308,8 +309,14 @@ async def answer_with_ai(message: Message):
         for offset in range(0, len(answer), 4000):
             await message.answer(answer[offset:offset + 4000])
     except Exception:
+        if "progress_task" in locals():
+            progress_task.cancel()
         log.exception("AI response failed")
-        await message.answer("⚠️ Сейчас не удалось получить ответ от AI. Попробуй немного позже.")
+        try:
+            await progress.edit_text("⚠️ <b>Не удалось завершить запрос</b>")
+        except Exception:
+            pass
+        await message.answer("Попробуй немного позже.")
 
 
 @router.callback_query(F.data == "send_proof")
