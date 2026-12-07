@@ -1242,7 +1242,7 @@ def tools_keyboard(page: int = 0):
     page = max(0, min(page, total_pages - 1))
     kb = InlineKeyboardBuilder()
     for key, label in TOOL_LABELS[page * per_page:(page + 1) * per_page]:
-        clean_label = re.sub(r"[^\\w\\s-]", "", label, flags=re.UNICODE).strip()
+        clean_label = re.sub(r"[^\w\s-]", "", label, flags=re.UNICODE).strip()
         kb.button(text=("◈ " + clean_label)[:60], callback_data=f"tool:{key}")
     kb.adjust(2)
     nav = []
