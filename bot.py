@@ -304,7 +304,13 @@ async def help_command(message: Message):
 
 @router.callback_query(F.data == "back")
 async def back(callback: CallbackQuery):
-    await show(callback.message, lambda premium: welcome(callback.from_user.first_name or "друг", premium, callback.from_user.id), main_keyboard, edit=True)
+    # ReplyKeyboardMarkup cannot be attached to editMessageText.
+    # Remove the old inline buttons, then send the home screen as a new message.
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
+    await show(callback.message, lambda premium: welcome(callback.from_user.first_name or "друг", premium, callback.from_user.id), main_keyboard)
     await callback.answer()
 
 
