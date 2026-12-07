@@ -71,10 +71,12 @@ def em(key: str, premium: bool = True) -> str:
     return char
 
 def icon_button(label: str, key: str, premium: bool, **kwargs):
+    # Telegram inline buttons have no arbitrary color styling; keep labels clean
+    # and avoid duplicating emoji already present in the label.
     custom_id = EMOJI_IDS.get(key)
     if premium and USE_PREMIUM and custom_id:
         return InlineKeyboardButton(text=label, icon_custom_emoji_id=str(custom_id), **kwargs)
-    return InlineKeyboardButton(text=f"{FALLBACK[key]} {label}", **kwargs)
+    return InlineKeyboardButton(text=label, **kwargs)
 
 DB_PATH = os.getenv("DATABASE_PATH", "bot.db")
 db = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -206,10 +208,10 @@ def main_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
     kb.row(icon_button("💬 Начать общение", "support", premium, callback_data="chat"))
     kb.row(icon_button("💎 NEVVA PREMIUM", "gem", premium, callback_data="premium"))
-    kb.row(icon_button("Тарифы", "gem", premium, callback_data="plans"))
+    kb.row(icon_button("📊 Тарифы и лимиты", "gem", premium, callback_data="plans"))
     kb.row(
-        icon_button("Профиль", "check", premium, callback_data="profile"),
-        icon_button("Бесплатный тест", "gift", premium, callback_data="trial"),
+        icon_button("👤 Профиль", "check", premium, callback_data="profile"),
+        icon_button("🎁 Бесплатный тест", "gift", premium, callback_data="trial"),
     )
     if WEBAPP_URL:
         kb.row(icon_button("Открыть приложение", "globe", premium, web_app=WebAppInfo(url=WEBAPP_URL)))
@@ -324,39 +326,43 @@ async def answer_with_ai(message: Message):
     ).fetchall()
     history = [{"role": role, "content": content} for role, content in reversed(rows)]
 
-    progress = await message.answer("🧠 <b>NEVVA AI думает… 10%</b>\n<code>▰▱▱▱▱▱▱▱▱▱</code>")
-    async def progress_animation():
-        percent = 10
-        while True:
-            await asyncio.sleep(1.5)
-            percent = min(percent + 7, 93)
-            bar = "▰" * (percent // 10) + "▱" * (10 - percent // 10)
-            try:
-                await progress.edit_text(f"🧠 <b>NEVVA AI думает… {percent}%</b>\n<code>{bar}</code>")
-            except TelegramBadRequest:
-                pass
-    progress_task = asyncio.create_task(progress_animation())
+    progress = await message.answer("🧠 <b>NEVVA AI подключается…</b>")
     try:
-        response = await ai_client.chat.completions.create(
+        # Stream tokens as soon as the provider produces them instead of waiting
+        # for the entire completion. This improves perceived response speed.
+        stream = await ai_client.chat.completions.create(
             model=AI_MODEL,
             messages=[{"role": "system", "content": SYSTEM_PROMPT}, *history],
             temperature=0.7,
+            stream=True,
         )
-        progress_task.cancel()
-        try:
-            await progress.edit_text("🧠 <b>NEVVA AI готов — 100%</b>")
-        except TelegramBadRequest:
-            pass
-        answer = (response.choices[0].message.content or "").strip()
+        parts = []
+        last_update = asyncio.get_running_loop().time()
+        async for chunk in stream:
+            token = chunk.choices[0].delta.content if chunk.choices else None
+            if not token:
+                continue
+            parts.append(token)
+            now = asyncio.get_running_loop().time()
+            partial = "".join(parts)
+            if now - last_update >= 0.9 and len(partial) < 3900:
+                try:
+                    await progress.edit_text("✍️ <b>NEVVA AI отвечает…</b>\n\n" + escape(partial))
+                    last_update = now
+                except TelegramBadRequest:
+                    pass
+        answer = "".join(parts).strip()
         if not answer:
             answer = "Не получилось сформировать ответ. Попробуй задать вопрос иначе."
         db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "assistant", answer))
         db.commit()
-        for offset in range(0, len(answer), 4000):
+        try:
+            await progress.edit_text(escape(answer[:4000]))
+        except TelegramBadRequest:
+            pass
+        for offset in range(4000, len(answer), 4000):
             await message.answer(answer[offset:offset + 4000])
     except Exception:
-        if "progress_task" in locals():
-            progress_task.cancel()
         log.exception("AI response failed")
         try:
             await progress.edit_text("⚠️ <b>Не удалось завершить запрос</b>")
