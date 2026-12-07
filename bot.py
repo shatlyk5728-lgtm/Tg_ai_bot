@@ -87,6 +87,7 @@ db.execute("""CREATE TABLE IF NOT EXISTS users (
 db.execute("""CREATE TABLE IF NOT EXISTS chat_history (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP)""")
 db.execute("""CREATE TABLE IF NOT EXISTS premium_access (user_id INTEGER PRIMARY KEY, expires_at TEXT NOT NULL)""")
 db.execute("""CREATE TABLE IF NOT EXISTS daily_usage (user_id INTEGER NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day))""")
+db.execute("""CREATE TABLE IF NOT EXISTS user_modes (user_id INTEGER PRIMARY KEY, mode TEXT NOT NULL)""")
 db.commit()
 
 ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=AI_BASE_URL or None) if AI_API_KEY else None
@@ -149,21 +150,21 @@ def premium_status_text(user_id: int) -> str:
 
 def welcome(name: str, premium: bool):
     e = lambda key: em(key, premium)
+    limit = f"{daily_limit(ADMIN_ID) if ADMIN_ID else (20000 if premium else 200):,}"
     return (
         f"{e('gem')} <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
         f"Здравствуйте, <b>{escape(name)}</b>! 👋\n\n"
         "Ваше персональное AI-пространство для идей, знаний и продуктивной работы.\n"
-        f"📊 <b>Ваш лимит:</b> {20000:,} запросов в день.\n\n" if premium else "📊 <b>Ваш лимит:</b> 200 запросов в день.\n\n"
+        f"📊 <b>Ваш лимит:</b> {limit} запросов в день.\n\n"
         "<b>ВОЗМОЖНОСТИ</b>\n"
-        "⚡ <b>AI-ассистент</b> — ответы, анализ и идеи\n"
-        "✍️ <b>Контент</b> — тексты, переводы и обучение\n"
-        "💻 <b>Программирование</b> — код, разбор и исправление ошибок\n"
-        "🧠 <b>Диалог</b> — контекст и персональные рекомендации\n\n"
+        "⚡ AI-ассистент • ✍️ Контент • 🌍 Переводы\n"
+        "💻 Программирование • 📚 Обучение • 🧠 Анализ\n"
+        "📝 Документы • 💡 Идеи • 📅 Планирование\n\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"{e('gem')} <b>NEVVA PREMIUM</b>\n"
-        "Видео по текстовому описанию и расширенные инструменты для работы с кодом.\n\n"
-        "<i>Выберите раздел ниже, чтобы продолжить.</i>"
+        "Расширенный дневной лимит и приоритетные инструменты.\n\n"
+        "<i>Выберите раздел ниже, чтобы начать.</i>"
     )
 
 def plans_text(premium: bool):
@@ -208,6 +209,7 @@ def main_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
     kb.row(icon_button("💬 Начать общение", "support", premium, callback_data="chat"))
     kb.row(icon_button("💎 NEVVA PREMIUM", "gem", premium, callback_data="premium"))
+    kb.row(icon_button("🧰 AI-инструменты", "bolt", premium, callback_data="tools"))
     kb.row(icon_button("📊 Тарифы и лимиты", "gem", premium, callback_data="plans"))
     kb.row(
         icon_button("👤 Профиль", "check", premium, callback_data="profile"),
@@ -283,6 +285,94 @@ async def back(callback: CallbackQuery):
     await callback.answer()
 
 
+TOOL_PROMPTS = {
+    "rewrite": "Перепиши текст ясно, грамотно и естественно, сохранив смысл.",
+    "proofread": "Исправь орфографию, пунктуацию и грамматику. Кратко перечисли важные исправления.",
+    "summarize": "Сделай краткое структурированное резюме, выдели главные мысли и выводы.",
+    "translate": "Переведи текст. Если язык не указан, определи его и переведи на русский; спроси, если направление неоднозначно.",
+    "english": "Помоги с английским: переведи, объясни грамматику и приведи естественный пример.",
+    "email": "Подготовь профессиональное письмо с темой и вежливым тоном.",
+    "post": "Создай цепляющий пост для соцсетей с хорошей структурой и уместными эмодзи.",
+    "ideas": "Предложи 10 оригинальных идей и кратко оцени плюсы каждой.",
+    "plan": "Составь реалистичный пошаговый план с этапами и приоритетами.",
+    "study": "Объясни тему простыми словами, затем дай пример и мини-проверку понимания.",
+    "math": "Реши задачу пошагово, проверь вычисления и объясни ход решения.",
+    "code": "Напиши чистый, понятный и безопасный код. Укажи как его запустить.",
+    "debug": "Проанализируй код или ошибку, найди вероятную причину и предложи исправление.",
+    "review": "Проведи code review: найди баги, риски безопасности и улучшения, ранжируй по важности.",
+    "data": "Проанализируй предоставленные данные, выдели закономерности и сделай выводы. Не выдумывай отсутствующие данные.",
+    "resume": "Помоги составить сильное резюме: структурируй опыт и достижения, не выдумывая факты.",
+    "interview": "Проведи тренировочное собеседование: задавай по одному вопросу и оценивай ответы.",
+    "recipe": "Предложи рецепт с ингредиентами, количеством, временем и пошаговым приготовлением.",
+    "fitness": "Составь общий план физической активности с учётом указанных целей и ограничений; не заменяй медицинскую консультацию.",
+    "travel": "Составь маршрут поездки по указанным предпочтениям, бюджету и датам; отмечай, что актуальные детали нужно проверить.",
+    "story": "Напиши оригинальный рассказ с выразительным сюжетом и персонажами по запросу.",
+    "marketing": "Разработай маркетинговую идею: аудитория, предложение, каналы и измеримые показатели.",
+    "product": "Помоги улучшить идею продукта: аудитория, проблема, ценность, MVP и следующие шаги.",
+    "explain": "Объясни тему простым языком, от базового к сложному, с аналогиями и примерами.",
+}
+
+TOOL_LABELS = [
+    ("rewrite", "✍️ Переписать текст"), ("proofread", "🪄 Проверить текст"),
+    ("summarize", "📑 Краткое резюме"), ("translate", "🌍 Переводчик"),
+    ("english", "🇬🇧 Английский"), ("email", "📧 Письмо"),
+    ("post", "📱 Пост для соцсетей"), ("ideas", "💡 Генератор идей"),
+    ("plan", "🗓 Планировщик"), ("study", "📚 Репетитор"),
+    ("math", "➗ Математик"), ("code", "💻 Написать код"),
+    ("debug", "🐞 Исправить ошибку"), ("review", "🔍 Проверить код"),
+    ("data", "📊 Анализ данных"), ("resume", "🧑‍💼 Резюме"),
+    ("interview", "🎤 Собеседование"), ("recipe", "🍳 Рецепты"),
+    ("fitness", "🏃 План активности"), ("travel", "🧳 Путешествия"),
+    ("story", "📖 Рассказ"), ("marketing", "📣 Маркетинг"),
+    ("product", "🚀 Идея продукта"), ("explain", "🧠 Объяснить тему"),
+]
+
+def tools_keyboard():
+    kb = InlineKeyboardBuilder()
+    for key, label in TOOL_LABELS:
+        kb.button(text=label, callback_data=f"tool:{key}")
+    kb.adjust(2)
+    kb.row(InlineKeyboardButton(text="✖️ Сбросить режим", callback_data="tool:off"))
+    kb.row(InlineKeyboardButton(text="↩️ Главное меню", callback_data="back"))
+    return kb.as_markup()
+
+@router.callback_query(F.data == "tools")
+async def tools_menu(callback: CallbackQuery):
+    await callback.message.answer(
+        "🧰 <b>NEVVA AI — инструменты</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "Выбери задачу. Затем отправь текст или описание — AI выполнит её в выбранном режиме.",
+        reply_markup=tools_keyboard(),
+    )
+    await callback.answer()
+
+@router.callback_query(F.data.startswith("tool:"))
+async def choose_tool(callback: CallbackQuery):
+    mode = callback.data.split(":", 1)[1]
+    if mode == "off":
+        db.execute("DELETE FROM user_modes WHERE user_id=?", (callback.from_user.id,))
+        db.commit()
+        await callback.answer("Обычный режим включён.")
+        return
+    if mode not in TOOL_PROMPTS:
+        await callback.answer("Инструмент не найден.", show_alert=True)
+        return
+    db.execute(
+        "INSERT INTO user_modes(user_id,mode) VALUES(?,?) "
+        "ON CONFLICT(user_id) DO UPDATE SET mode=excluded.mode",
+        (callback.from_user.id, mode),
+    )
+    db.commit()
+    label = dict(TOOL_LABELS)[mode]
+    await callback.message.answer(
+        f"{label}\n\nОтправь материал или опиши задачу. Режим действует на следующее сообщение."
+    )
+    await callback.answer("Инструмент выбран.")
+
+@router.message(Command("tools"))
+async def tools_command(message: Message):
+    await message.answer("🧰 <b>Выбери AI-инструмент:</b>", reply_markup=tools_keyboard())
+
 @router.callback_query(F.data == "chat")
 async def chat_start(callback: CallbackQuery):
     await callback.message.answer(
@@ -325,6 +415,13 @@ async def answer_with_ai(message: Message):
         (user_id,),
     ).fetchall()
     history = [{"role": role, "content": content} for role, content in reversed(rows)]
+    mode_row = db.execute("SELECT mode FROM user_modes WHERE user_id=?", (user_id,)).fetchone()
+    mode = mode_row[0] if mode_row else None
+    system_prompt = SYSTEM_PROMPT
+    if mode in TOOL_PROMPTS:
+        system_prompt += "\n\nАКТИВНЫЙ ИНСТРУМЕНТ: " + TOOL_PROMPTS[mode]
+        db.execute("DELETE FROM user_modes WHERE user_id=?", (user_id,))
+        db.commit()
 
     progress = await message.answer("🧠 <b>NEVVA AI подключается…</b>")
     try:
@@ -332,7 +429,7 @@ async def answer_with_ai(message: Message):
         # for the entire completion. This improves perceived response speed.
         stream = await ai_client.chat.completions.create(
             model=AI_MODEL,
-            messages=[{"role": "system", "content": SYSTEM_PROMPT}, *history],
+            messages=[{"role": "system", "content": system_prompt}, *history],
             temperature=0.7,
             stream=True,
         )
