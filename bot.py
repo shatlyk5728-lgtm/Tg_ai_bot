@@ -13,6 +13,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, Message, WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
+from openai import AsyncOpenAI
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("tg_ai_bot")
@@ -23,6 +24,10 @@ BRAND = os.getenv("BRAND", "AI Bot")
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 SUPPORT_URL = os.getenv("SUPPORT_URL", "").strip()
 CHANNEL_URL = os.getenv("CHANNEL_URL", "").strip()
+AI_API_KEY = os.getenv("AI_API_KEY", "").strip()
+AI_MODEL = os.getenv("AI_MODEL", "gpt-4o-mini").strip()
+AI_BASE_URL = os.getenv("AI_BASE_URL", "").strip()
+SYSTEM_PROMPT = os.getenv("AI_SYSTEM_PROMPT", "Ты дружелюбный, умный и тактичный AI-собеседник. Отвечай на языке пользователя, поддерживай контекст диалога, объясняй понятно и не выдумывай факты.").strip()
 USE_PREMIUM = os.getenv("USE_PREMIUM_EMOJI", "0") == "1"
 
 PLANS = [("1 месяц", 99), ("3 месяца", 249), ("12 месяцев", 799)]
@@ -58,7 +63,10 @@ db.execute("""CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, joined TEXT DEFAULT CURRENT_TIMESTAMP,
     trial_used INTEGER NOT NULL DEFAULT 0
 )""")
+db.execute("""CREATE TABLE IF NOT EXISTS chat_history (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP)""")
 db.commit()
+
+ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=AI_BASE_URL or None) if AI_API_KEY else None
 
 def save_user(user_id: int, name: str):
     db.execute(
@@ -77,14 +85,13 @@ def welcome(name: str, premium: bool):
     e = lambda key: em(key, premium)
     return (
         f"{e('tree')} <b>Привет, {escape(name)}!</b>\n\n"
-        f"{e('lock')} <b>{escape(BRAND)}</b> — твой цифровой сервис.\n\n"
-        f"<b>Возможности:</b>\n"
-        f"{e('bolt')} высокая скорость\n{e('globe')} разные страны и локации\n"
-        f"{e('tv')} просмотр видео\n{e('game')} комфорт для игр\n"
-        f"{e('lock')} приватность и защита\n{e('support')} поддержка\n\n"
-        f"{e('gem')} <b>Премиум-подписка</b> открывает дополнительные возможности.\n"
-        f"{e('gift')} Новым пользователям доступен бесплатный тест.\n\n"
-        "Выбери действие в меню ниже."
+        f"{e('lock')} <b>{escape(BRAND)}</b> — твой личный AI-собеседник.\n\n"
+        f"<b>Что я умею:</b>\n"
+        f"{e('bolt')} отвечать на вопросы и объяснять сложное\n{e('globe')} помогать с идеями и планами\n"
+        f"{e('tv')} писать, переводить и учить\n{e('game')} поддерживать беседу на разные темы\n"
+        f"{e('lock')} помнить контекст текущего диалога\n{e('support')} помогать, когда нужен совет\n\n"
+        f"{e('gem')} <b>Премиум-возможности</b> появятся в следующих обновлениях.\n\n"
+        "Нажми «Начать общение» или просто отправь мне сообщение. ✨"
     )
 
 def plans_text(premium: bool):
@@ -107,6 +114,7 @@ def profile_text(user_id: int, premium: bool):
 
 def main_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
+    kb.row(icon_button("💬 Начать общение", "support", premium, callback_data="chat"))
     kb.row(icon_button("Тарифы", "gem", premium, callback_data="plans"))
     kb.row(
         icon_button("Профиль", "check", premium, callback_data="profile"),
@@ -171,6 +179,57 @@ async def help_command(message: Message):
 async def back(callback: CallbackQuery):
     await show(callback.message, lambda premium: welcome(callback.from_user.first_name or "друг", premium), main_keyboard, edit=True)
     await callback.answer()
+
+
+@router.callback_query(F.data == "chat")
+async def chat_start(callback: CallbackQuery):
+    await callback.message.answer(
+        "💬 <b>Режим общения включён!</b>\n\nНапиши любой вопрос или расскажи, что тебя интересует. Я постараюсь помочь.\n\n/reset — очистить историю диалога"
+    )
+    await callback.answer()
+
+@router.message(Command("reset"))
+async def reset_chat(message: Message):
+    db.execute("DELETE FROM chat_history WHERE user_id=?", (message.from_user.id,))
+    db.commit()
+    await message.answer("🧹 История диалога очищена. Начнём с чистого листа!")
+
+async def answer_with_ai(message: Message):
+    if ai_client is None:
+        await message.answer(
+            "✨ Я пока не подключён к AI-сервису. Администратору нужно добавить AI_API_KEY в Railway → Variables.\n\nНе отправляй секретные ключи в чат."
+        )
+        return
+
+    user_id = message.from_user.id
+    prompt = (message.text or "").strip()
+    if not prompt:
+        return
+
+    db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "user", prompt))
+    db.commit()
+    rows = db.execute(
+        "SELECT role,content FROM chat_history WHERE user_id=? ORDER BY id DESC LIMIT 20",
+        (user_id,),
+    ).fetchall()
+    history = [{"role": role, "content": content} for role, content in reversed(rows)]
+
+    try:
+        response = await ai_client.chat.completions.create(
+            model=AI_MODEL,
+            messages=[{"role": "system", "content": SYSTEM_PROMPT}, *history],
+            temperature=0.7,
+        )
+        answer = (response.choices[0].message.content or "").strip()
+        if not answer:
+            answer = "Не получилось сформировать ответ. Попробуй задать вопрос иначе."
+        db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "assistant", answer))
+        db.commit()
+        for offset in range(0, len(answer), 4000):
+            await message.answer(answer[offset:offset + 4000])
+    except Exception:
+        log.exception("AI response failed")
+        await message.answer("⚠️ Сейчас не удалось получить ответ от AI. Попробуй немного позже.")
 
 @router.callback_query(F.data == "plans")
 async def plans(callback: CallbackQuery):
@@ -243,7 +302,8 @@ async def broadcast(message: Message, command: CommandObject, bot: Bot):
 @router.message()
 async def unknown_message(message: Message):
     if message.text and not message.text.startswith("/"):
-        await message.answer("Я пока работаю как бот подписки. Используй /start для открытия меню.")
+        save_user(message.from_user.id, message.from_user.first_name or "друг")
+        await answer_with_ai(message)
 
 async def main():
     if not BOT_TOKEN:
