@@ -114,10 +114,37 @@ db.execute("""CREATE TABLE IF NOT EXISTS daily_usage (user_id INTEGER NOT NULL, 
 db.execute("""CREATE TABLE IF NOT EXISTS user_modes (user_id INTEGER PRIMARY KEY, mode TEXT NOT NULL)""")
 db.execute("""CREATE TABLE IF NOT EXISTS user_models (user_id INTEGER PRIMARY KEY, model TEXT NOT NULL)""")
 db.execute("""CREATE TABLE IF NOT EXISTS premium_usage (user_id INTEGER PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0)""")
+db.execute("""CREATE TABLE IF NOT EXISTS user_languages (user_id INTEGER PRIMARY KEY, language TEXT NOT NULL DEFAULT 'ru')""")
 AVAILABLE_MODELS = []
 db.commit()
 
 ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=AI_BASE_URL or None) if AI_API_KEY else None
+
+LANGUAGES = {"ru": "Русский", "en": "English", "tk": "Türkmençe"}
+
+def get_language(user_id: int) -> str:
+    row = db.execute("SELECT language FROM user_languages WHERE user_id=?", (user_id,)).fetchone()
+    value = row[0] if row else "ru"
+    return value if value in LANGUAGES else "ru"
+
+def set_language(user_id: int, language: str):
+    if language not in LANGUAGES:
+        raise ValueError("Unsupported language")
+    db.execute(
+        "INSERT INTO user_languages(user_id,language) VALUES(?,?) "
+        "ON CONFLICT(user_id) DO UPDATE SET language=excluded.language",
+        (user_id, language),
+    )
+    db.commit()
+
+def language_keyboard():
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(text="Русский", callback_data="lang:ru"),
+        InlineKeyboardButton(text="English", callback_data="lang:en"),
+        InlineKeyboardButton(text="Türkmençe", callback_data="lang:tk"),
+    )
+    return kb.as_markup()
 
 def save_user(user_id: int, name: str):
     db.execute(
@@ -279,7 +306,8 @@ def main_keyboard(premium: bool):
             [KeyboardButton(text="◆ Создать мультфильм")],
             [KeyboardButton(text="● Мой профиль")],
             [KeyboardButton(text="◆ Premium")],
-            [KeyboardButton(text="◼ Сменить модель")],
+            [KeyboardButton(text="◼ Сменить модель"), KeyboardButton(text="◾️ Код и разработка")],
+            [KeyboardButton(text="⚙️ Язык / Language / Dil")],
             [KeyboardButton(text="● Тарифы")],
             [KeyboardButton(text="◼ Помощь")],
         ],
@@ -335,6 +363,31 @@ async def start(message: Message):
     await show(message, lambda premium: welcome(user.first_name or "друг", premium, user.id), main_keyboard)
     if ADMIN_ID and user.id == ADMIN_ID:
         await message.answer("👑 <b>РЕЖИМ ВЛАДЕЛЬЦА</b>\n\n💎 Для этого аккаунта NEVVA PREMIUM включён без ограничений.\n🛠 /stats — статистика.\n🎟 /grant ID — выдать Premium на 30 дней.")
+
+@router.message(Command("language"))
+async def language_command(message: Message):
+    current = get_language(message.from_user.id)
+    names = {"ru": "Русский", "en": "English", "tk": "Türkmençe"}
+    await message.answer(
+        "⚙️ <b>Язык интерфейса / Interface language / Interfeýs dili</b>\n"
+        f"Текущий язык: <b>{names[current]}</b>\nВыбери язык:",
+        reply_markup=language_keyboard(),
+    )
+
+@router.callback_query(F.data.startswith("lang:"))
+async def language_callback(callback: CallbackQuery):
+    language = callback.data.split(":", 1)[1]
+    if language not in LANGUAGES:
+        await callback.answer("Unknown language", show_alert=True)
+        return
+    set_language(callback.from_user.id, language)
+    messages = {
+        "ru": "Язык изменён на русский.",
+        "en": "Language changed to English.",
+        "tk": "Dil türkmen diline üýtgedildi.",
+    }
+    await callback.message.edit_text(messages[language])
+    await callback.answer()
 
 @router.message(Command("usage"))
 async def usage_command(message: Message):
@@ -1424,10 +1477,22 @@ def wants_file_output(prompt: str) -> bool:
         "сделай сайт", "создай сайт", "собери сайт", "сделай zip",
         "создай архив", "напиши файл", "сформируй документ", "сделай документ",
         "create a file", "generate a file", "make an html", "create a website",
-        "build a website", "create a zip",
+        "build a website", "create a zip", "build me a site", "website for",
+        "web page", "landing page", "make a landing page", "site with html",
+        "web sahypa", "saýt döret", "sahypa döret", "websaýt", "saýt ýasa",
     )
     return any(item in text for item in markers)
 
+
+def is_website_request(prompt: str) -> bool:
+    text = prompt.casefold()
+    markers = (
+        "сайт", "веб-сайт", "вебсайт", "лендинг", "интернет-магазин",
+        "веб страницу", "веб-страницу", "страницу сайта", "website",
+        "web site", "webpage", "web page", "landing page", "online store",
+        "web sahypa", "saýt", "websaýt", "internet dükany",
+    )
+    return any(marker in text for marker in markers)
 
 def parse_generated_files(answer: str):
     """Parse a JSON bundle or recover a standalone HTML document from a fenced answer."""
@@ -1912,7 +1977,35 @@ async def answer_with_ai(message: Message):
     mode_row = db.execute("SELECT mode FROM user_modes WHERE user_id=?", (user_id,)).fetchone()
     mode = mode_row[0] if mode_row else None
     system_prompt = SYSTEM_PROMPT
-    file_output = wants_file_output(prompt)
+    language = get_language(user_id)
+    language_names = {"ru": "Russian", "en": "English", "tk": "Turkmen"}
+    system_prompt += (
+        "\n\nLANGUAGE RULE: Reply in " + language_names[language] +
+        " unless the user explicitly requests another language. Keep UI-facing explanations in that language."
+    )
+    website_request = is_website_request(prompt)
+    file_output = wants_file_output(prompt) or website_request
+    coding_request = website_request or any(
+        marker in prompt.casefold() for marker in (
+            "код", "программ", "python", "javascript", "typescript", "html",
+            "css", "разработ", "debug", "кодинг", "programming", "code",
+            "kod", "programmirleme", "programma",
+        )
+    )
+    if website_request:
+        system_prompt += """
+
+РЕЖИМ ПРОФЕССИОНАЛЬНОЙ РАЗРАБОТКИ САЙТА:
+Ты должен создать готовый работающий сайт, а не объяснять, как его сделать.
+Верни только валидный JSON без Markdown:
+{"message":"Краткое описание сайта","files":[
+{"filename":"index.html","content":"полный HTML"},
+{"filename":"styles.css","content":"полный адаптивный CSS"},
+{"filename":"script.js","content":"полный JavaScript"},
+{"filename":"README.txt","content":"как открыть сайт"}
+]}
+Всегда включай index.html и styles.css; script.js добавляй, если нужна интерактивность. Создай законченный адаптивный дизайн для телефона и компьютера, семантический HTML, современную типографику, аккуратные отступы, доступные контрасты, рабочую навигацию и кнопки. Все локальные ссылки должны совпадать с именами файлов. Не используй внешние библиотеки и платные API без необходимости. Если стиль не указан, выбери современный премиальный минимализм. Добавь реалистичный текст по теме, без lorem ipsum и заглушек. Все файлы должны быть полными и согласованными. Не возвращай инструкции вместо файлов.
+"""
     if file_output:
         system_prompt += """
 
@@ -1938,7 +2031,7 @@ async def answer_with_ai(message: Message):
         marker in prompt.casefold() for marker in deep_markers
     )
     model_row = db.execute("SELECT model FROM user_models WHERE user_id=?", (user_id,)).fetchone()
-    selected_model = model_row[0] if is_premium(user_id) and model_row else (AI_MODEL if needs_deep_reasoning else AI_FAST_MODEL)
+    selected_model = model_row[0] if is_premium(user_id) and model_row else (AI_MODEL if (needs_deep_reasoning or coding_request) else AI_FAST_MODEL)
     # Purge previously saved non-chat models (for example video detectors).
     if model_row and not is_chat_model_id(model_row[0]):
         log.warning("Removing previously saved non-chat model %s for user %s", model_row[0], user_id)
@@ -1972,7 +2065,7 @@ async def answer_with_ai(message: Message):
                 model=selected_model,
                 messages=request_messages,
                 temperature=0.5,
-                max_tokens=900 if needs_deep_reasoning else 450,
+                max_tokens=6000 if website_request else 3500 if file_output else 1800 if (needs_deep_reasoning or coding_request) else 900,
                 stream=True,
                 timeout=75.0,
             )
@@ -1988,7 +2081,7 @@ async def answer_with_ai(message: Message):
                 model=AI_FAST_MODEL,
                 messages=request_messages,
                 temperature=0.5,
-                max_tokens=450,
+                max_tokens=6000 if website_request else 3500 if file_output else 1800 if coding_request else 900,
                 stream=True,
                 timeout=75.0,
             )
@@ -2103,6 +2196,52 @@ async def fetch_available_models():
     })
 
 
+def code_model_indices():
+    markers = ("coder", "code", "coding", "deepseek", "qwen")
+    return [i for i, model in enumerate(AVAILABLE_MODELS) if any(x in model.casefold() for x in markers)]
+
+def code_models_keyboard():
+    kb = InlineKeyboardBuilder()
+    indices = code_model_indices()
+    for index in indices[:20]:
+        kb.row(InlineKeyboardButton(text=AVAILABLE_MODELS[index][:60], callback_data=f"setmodel:{index}"))
+    if not indices:
+        kb.row(InlineKeyboardButton(text="Открыть все доступные модели", callback_data="models"))
+    kb.row(InlineKeyboardButton(text="‹ Назад к моделям", callback_data="models"))
+    return kb.as_markup()
+
+async def send_code_models_menu(message: Message, user_id: int):
+    global AVAILABLE_MODELS
+    if not is_premium(user_id):
+        await message.answer("Категория моделей для программирования доступна в Premium.")
+        return
+    try:
+        if not AVAILABLE_MODELS:
+            AVAILABLE_MODELS = await fetch_available_models()
+        indices = code_model_indices()
+        if not indices:
+            await message.answer(
+                "В каталоге провайдера сейчас нет моделей, явно обозначенных как специализированные для кода. "
+                "Для задач программирования NEVVA AI использует основную модель AI_MODEL. "
+                "Можно открыть общий список и проверить другие модели.",
+                reply_markup=code_models_keyboard(),
+            )
+            return
+        await message.answer(
+            "◆ <b>КОД И РАЗРАБОТКА</b>\n━━━━━━━━━━━━━━━━━━━━\n"
+            "Здесь показаны доступные чат-модели с названиями, указывающими на специализацию или ориентацию на программирование. "
+            "Совместимость проверяется перед сохранением. Для сложных задач также используется основная модель AI_MODEL.",
+            reply_markup=code_models_keyboard(),
+        )
+    except Exception as exc:
+        log.warning("Could not load coding models: %s", exc)
+        await message.answer("Не удалось загрузить модели для программирования. Проверь доступ к каталогу моделей провайдера.")
+
+@router.callback_query(F.data == "codemodels")
+async def code_models_callback(callback: CallbackQuery):
+    await send_code_models_menu(callback.message, callback.from_user.id)
+    await callback.answer()
+
 def models_keyboard(offset: int = 0):
     kb = InlineKeyboardBuilder()
     page_size = 15
@@ -2115,6 +2254,7 @@ def models_keyboard(offset: int = 0):
         nav.append(InlineKeyboardButton(text="Далее →", callback_data=f"models_page:{offset+page_size}"))
     if nav:
         kb.row(*nav)
+    kb.row(InlineKeyboardButton(text="◆ Код и разработка", callback_data="codemodels"))
     kb.row(InlineKeyboardButton(text="Обновить список", callback_data="models"))
     return kb.as_markup()
 
@@ -2328,7 +2468,7 @@ async def broadcast(message: Message, command: CommandObject, bot: Bot):
 
 @router.message(F.text.in_({
     "Начать диалог", "AI-инструменты", "Создать мультфильм", "Мой профиль", "Premium", "Тарифы", "Помощь",
-    "● Начать диалог", "◼ AI-инструменты", "◆ Создать мультфильм", "● Мой профиль", "◆ Premium", "◼ Сменить модель", "● Тарифы", "◼ Помощь",
+    "● Начать диалог", "◼ AI-инструменты", "◆ Создать мультфильм", "● Мой профиль", "◆ Premium", "◼ Сменить модель", "● Тарифы", "◼ Помощь", "◾️ Код и разработка", "⚙️ Язык / Language / Dil",
     "Начать диалог", "🧰 AI-инструменты", "Мой профиль", "Premium", "Тарифы", "Помощь",
     "◈ Купить", "◈ Баланс", "Установить", "Устройства",
     "Инструкции", "Поддержка", "Рефералы", "Подарки",
@@ -2368,6 +2508,10 @@ async def menu_button(message: Message):
         await show(message, premium_text, premium_keyboard)
     elif text == "◼ Сменить модель":
         await send_models_menu(message, user_id)
+    elif text == "◾️ Код и разработка":
+        await send_code_models_menu(message, user_id)
+    elif text == "⚙️ Язык / Language / Dil":
+        await language_command(message)
     elif text == "Поддержка":
         if SUPPORT_URL:
             await message.answer(f"💬 <a href=\"{escape(SUPPORT_URL)}\">Открыть поддержку</a>")
