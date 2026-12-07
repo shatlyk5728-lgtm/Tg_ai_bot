@@ -1528,7 +1528,7 @@ def parse_generated_files(answer: str, allow_plain_text: bool = True):
 
     def safe_name(value, fallback):
         name = str(value or fallback).replace("\\\\", "/").split("/")[-1]
-        name = re.sub(r"[^\\w.() -]", "_", name, flags=re.UNICODE).strip(" .")[:80]
+        name = re.sub(r"[^\w.() -]", "_", name, flags=re.UNICODE).strip(" .")[:80]
         return name or fallback
 
     def clean_items(items):
@@ -1555,7 +1555,7 @@ def parse_generated_files(answer: str, allow_plain_text: bool = True):
     # First try complete JSON objects, including JSON inside a Markdown fence
     # or preceded by a short explanation. raw_decode avoids greedy-brace failures.
     decoder = json.JSONDecoder()
-    for match in re.finditer(r"\\{", raw):
+    for match in re.finditer(r"\{", raw):
         try:
             payload, _ = decoder.raw_decode(raw[match.start():])
         except (json.JSONDecodeError, ValueError):
@@ -1576,7 +1576,7 @@ def parse_generated_files(answer: str, allow_plain_text: bool = True):
         "sh": "sh", "java": "java", "c": "c", "cpp": "cpp", "go": "go",
         "rust": "rs", "php": "php", "ruby": "rb",
     }
-    blocks = re.findall(r"```([\\w+#.-]*)[^\\S\\r\\n]*\\r?\\n([\\s\\S]*?)\\r?\\n?```", raw, flags=re.I)
+    blocks = re.findall(r"```([\w+#.-]*)[^\S\r\n]*\r?\n([\s\S]*?)\r?\n?```", raw, flags=re.I)
     if blocks:
         files = []
         for index, (language, content) in enumerate(blocks[:8], 1):
@@ -1587,9 +1587,9 @@ def parse_generated_files(answer: str, allow_plain_text: bool = True):
             return ("Файл подготовлен из кода ответа.", files)
 
     # Accept raw HTML documents without Markdown fences.
-    if re.search(r"<(?:!doctype\\s+html|html\\b)", raw, flags=re.I):
-        html = re.sub(r"^.*?(?=<(?:!doctype\\s+html|html\\b))", "", raw, count=1, flags=re.I | re.S)
-        html = re.sub(r"\\s*```\\s*$", "", html).strip()
+    if re.search(r"<(?:!doctype\s+html|html\b)", raw, flags=re.I):
+        html = re.sub(r"^.*?(?=<(?:!doctype\s+html|html\b))", "", raw, count=1, flags=re.I | re.S)
+        html = re.sub(r"\s*```\s*$", "", html).strip()
         if html:
             return ("HTML-файл подготовлен.", [("index.html", html[:500_000])])
 
