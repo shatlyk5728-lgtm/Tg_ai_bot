@@ -174,27 +174,23 @@ def welcome(name: str, premium: bool, user_id: int = 0):
 
 def plans_text(premium: bool):
     e = lambda key: em(key, premium)
-    lines = [f"{e('gem')} <b>Тарифы</b>\n"]
-    lines.extend(f"{e('check')} {escape(title)} — <b>{price} ₽</b>" for title, price in PLANS)
-    lines.append("\n📊 <b>Стандарт:</b> 200 запросов в день.\n💎 <b>Premium:</b> 20 000 запросов в день.")
-    lines.append("\nℹ️ Оплата пока не подключена. Выбери тариф, чтобы увидеть информацию.")
+    lines = ["◈ <b>ТАРИФЫ NEVVA AI</b>\n", "━━━━━━━━━━━━━━━━━━━━"]
+    lines.extend(f"🥇 {escape(title)}  ·  <b>{price} ₽</b>" for title, price in PLANS)
+    lines.append("\n🩶 <b>STANDARD</b>  ·  200 запросов в день.\n🥇 <b>PREMIUM</b>  ·  20 000 запросов в день.")
+    lines.append("\n<i>Оплата пока не подключена. Цены отображаются справочно.</i>")
     return "\n".join(lines)
 
 def premium_text(premium: bool):
     return (
-        "💎 <b>NEVVA PREMIUM</b>\n"
+        "🥇 <b>NEVVA PREMIUM</b>  <i>· GOLD EDITION</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
-        "Больше возможностей для творчества и работы.\n"
-        "🚀 <b>До 20 000 запросов в день</b> — вместо 200 на стандартном тарифе.\n\n"
-        "🎬 <b>AI-видео</b>\n"
-        "Создание роликов по текстовому описанию.\n\n"
-        "💻 <b>AI-разработка</b>\n"
-        "Написание кода, поиск ошибок, объяснение и доработка проектов.\n\n"
-        "⚡ <b>Расширенный AI</b>\n"
-        "Помощь в сложных задачах и работе с идеями.\n\n"
+        "Больше пространства для серьёзных задач и ежедневной работы.\n\n"
+        "◈ <b>20 000 запросов в день</b>\n"
+        "◈ <b>200 AI-инструментов</b> для разных сценариев\n"
+        "◈ <b>Помощь с кодом, текстами, анализом и планированием</b>\n\n"
+        "🩶 <i>TITANIUM GREY · спокойный стиль, точные ответы</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "ℹ️ Оплата цифровых функций в Telegram проводится через Stars. "
-        "Подключение оплаты и видеогенератора — следующий этап настройки."
+        "ℹ️ Оплата через Telegram Stars и дополнительные функции Premium пока не подключены."
     )
 
 def profile_text(user_id: int, premium: bool):
@@ -202,12 +198,16 @@ def profile_text(user_id: int, premium: bool):
     row = get_user(user_id)
     name, joined, trial_used = row if row else ("—", "—", 0)
     return (
-        f"{e('check')} <b>Профиль</b>\n\n"
-        f"ID: <code>{user_id}</code>\nИмя: {escape(str(name))}\n"
-        f"С нами с: {escape(str(joined))[:10]}\n"
-        f"{e('gift')} Бесплатный тест: {'использован' if trial_used else 'доступен'}\n"
-        f"📈 Запросов сегодня: <b>{daily_used(user_id):,} / {daily_limit(user_id):,}</b>\n"
-        f"{premium_status_text(user_id)}"
+        "◈ <b>ЛИЧНЫЙ ПРОФИЛЬ</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"Имя: <b>{escape(str(name))}</b>\n"
+        f"ID: <code>{user_id}</code>\n"
+        f"Дата регистрации: {escape(str(joined))[:10]}\n"
+        f"Статус теста: {'использован' if trial_used else 'доступен'}\n"
+        f"Запросы сегодня: <b>{daily_used(user_id):,} / {daily_limit(user_id):,}</b>\n\n"
+        f"{premium_status_text(user_id)}\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "🩶 <i>NEVVA AI · GOLD & TITANIUM</i>"
     )
 
 def main_keyboard(premium: bool):
