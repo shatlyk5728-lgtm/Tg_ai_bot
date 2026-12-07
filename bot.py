@@ -274,6 +274,11 @@ async def answer_with_ai(message: Message):
         await message.answer("⚠️ Сейчас не удалось получить ответ от AI. Попробуй немного позже.")
 
 
+@router.callback_query(F.data == "send_proof")
+async def ask_payment_proof(callback: CallbackQuery):
+    await callback.message.answer("🧾 <b>Проверка оплаты</b>\\n\\nОтправь фотографию или скриншот чека следующим сообщением. Я перешлю его владельцу для проверки.")
+    await callback.answer()
+
 @router.message(F.photo)
 async def receive_payment_proof(message: Message, bot: Bot):
     if not message.from_user:
