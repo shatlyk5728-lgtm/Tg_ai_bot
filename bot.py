@@ -249,14 +249,14 @@ def premium_status_text(user_id: int) -> str:
 
 def welcome(name: str, premium: bool, user_id: int = 0):
     e = lambda key: em(key, premium)
-    limit = f"{daily_limit(user_id) if user_id else (20000 if premium else 200):,}"
+    limit = quota_display(user_id) if user_id else f"{20000 if premium else 200:,}"
     return (
         "✨ <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "🥇 <b>GOLD EDITION</b>  <i>·</i>  🩶 <b>TITANIUM GREY</b>\n\n"
         f"👋 Добро пожаловать, <b>{escape(name)}</b>!\n"
         "🤖 Я NEVVA AI — твой цифровой помощник для идей, учёбы и повседневных задач.\n\n"
-        "🧭 <b>ЧТО Я УМЕЮ</b>\n"
+        "◉ <b>ЧТО Я УМЕЮ</b>  ·  ◈  ▪  ▫\n"
         "💬 Отвечать на вопросы и объяснять сложное\n"
         "✍️ Создавать тексты, переводы и документы\n"
         "💻 Помогать с кодом и математикой\n"
@@ -294,17 +294,23 @@ def remaining_requests(user_id: int) -> int:
         return -1
     return max(0, daily_limit(user_id) - daily_used(user_id))
 
+def quota_display(user_id: int) -> str:
+    if ADMIN_ID and user_id == ADMIN_ID:
+        return "∞ · безлимит"
+    return f"{remaining_requests(user_id):,} из {daily_limit(user_id):,}"
+
 def usage_text(user_id: int) -> str:
     limit = daily_limit(user_id)
     used = daily_used(user_id)
     left = max(0, limit - used)
+    left_label = quota_display(user_id)
     plan = "PREMIUM" if is_premium(user_id) else "STANDARD"
     return (
         "📊 <b>ЛИМИТ ЗАПРОСОВ NEVVA AI</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"💎 Тариф: <b>{plan}</b>\n"
         f"📥 Использовано сегодня: <b>{used:,}</b>\n"
-        f"✅ Осталось: <b>{left:,}</b> из <b>{limit:,}</b>\n\n"
+        f"✅ Осталось: <b>{left_label}</b>\n\n"
         "<i>Счётчик обновляется ежедневно в 00:00 UTC.</i>"
     )
 
@@ -315,12 +321,13 @@ def profile_text(user_id: int, premium: bool):
     return (
         "👤 <b>ЛИЧНЫЙ ПРОФИЛЬ</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
+        "◉  ▪  ▫  ◈  ♡\n"
         f"Имя: <b>{escape(str(name))}</b>\n"
         f"ID: <code>{user_id}</code>\n"
         f"Дата регистрации: {escape(str(joined))[:10]}\n"
         f"Статус теста: {'использован' if trial_used else 'доступен'}\n"
         f"Использовано сегодня: <b>{daily_used(user_id):,}</b>\n"
-        f"Осталось запросов: <b>{remaining_requests(user_id):,}</b> из <b>{daily_limit(user_id):,}</b>\n\n"
+        f"Осталось запросов: <b>{quota_display(user_id)}</b>\n\n"
         f"{premium_status_text(user_id)}\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "🩶 <i>NEVVA AI · GOLD & TITANIUM</i>"
