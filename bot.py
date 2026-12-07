@@ -12,7 +12,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import CallbackQuery, InlineKeyboardButton, Message, WebAppInfo
+from aiogram.types import CallbackQuery, InlineKeyboardButton, KeyboardButton, Message, ReplyKeyboardMarkup, WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from openai import AsyncOpenAI
 
@@ -211,25 +211,20 @@ def profile_text(user_id: int, premium: bool):
     )
 
 def main_keyboard(premium: bool):
-    kb = InlineKeyboardBuilder()
-    kb.row(icon_button("✦ Начать диалог", "support", premium, callback_data="chat"))
-    kb.row(icon_button("🥇 NEVVA PREMIUM", "gem", premium, callback_data="premium"))
-    kb.row(icon_button("⚙ AI-инструменты · 200", "bolt", premium, callback_data="tools"))
-    kb.row(icon_button("◈ Тарифы и лимиты", "gem", premium, callback_data="plans"))
-    kb.row(
-        icon_button("👤 Профиль", "check", premium, callback_data="profile"),
-        icon_button("🎁 Бесплатный тест", "gift", premium, callback_data="trial"),
+    # Persistent Telegram bot keyboard inspired by the supplied reference.
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="💎 Купить"), KeyboardButton(text="💰 Баланс")],
+            [KeyboardButton(text="📥 Установить"), KeyboardButton(text="📱 Отвязать устройства")],
+            [KeyboardButton(text="📖 Инструкции"), KeyboardButton(text="💬 Поддержка")],
+            [KeyboardButton(text="🏆 Рефералы"), KeyboardButton(text="🎁 Подарки"), KeyboardButton(text="📰 Новости")],
+            [KeyboardButton(text="🌐 Веб-сайт"), KeyboardButton(text="👤 Личный кабинет")],
+            [KeyboardButton(text="✦ Начать общение"), KeyboardButton(text="⚙ AI-инструменты")],
+        ],
+        resize_keyboard=True,
+        is_persistent=True,
+        input_field_placeholder="Напишите запрос NEVVA AI…",
     )
-    if WEBAPP_URL:
-        kb.row(icon_button("Открыть приложение", "globe", premium, web_app=WebAppInfo(url=WEBAPP_URL)))
-    links = []
-    if SUPPORT_URL:
-        links.append(icon_button("Поддержка", "support", premium, url=SUPPORT_URL))
-    if CHANNEL_URL:
-        links.append(icon_button("Канал", "bolt", premium, url=CHANNEL_URL))
-    if links:
-        kb.row(*links)
-    return kb.as_markup()
 
 def plans_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
@@ -1551,6 +1546,62 @@ async def broadcast(message: Message, command: CommandObject, bot: Bot):
             failed += 1
         await asyncio.sleep(0.05)
     await message.answer(f"Рассылка завершена. Доставлено: {sent}, ошибок: {failed}")
+
+@router.message(F.text.in_({
+    "💎 Купить", "💰 Баланс", "📥 Установить", "📱 Отвязать устройства",
+    "📖 Инструкции", "💬 Поддержка", "🏆 Рефералы", "🎁 Подарки",
+    "📰 Новости", "🌐 Веб-сайт", "👤 Личный кабинет",
+    "✦ Начать общение", "⚙ AI-инструменты",
+}))
+async def menu_button(message: Message):
+    text = message.text
+    user_id = message.from_user.id
+    premium = is_premium(user_id)
+    if text == "💎 Купить":
+        await show(message, plans_text, plans_keyboard)
+    elif text in ("💰 Баланс", "👤 Личный кабинет"):
+        await message.answer(profile_text(user_id, premium))
+    elif text == "✦ Начать общение":
+        await message.answer(
+            "✦ <b>NEVVA AI · ДИАЛОГ</b>\\n"
+            "━━━━━━━━━━━━━━━━━━━━\\n"
+            "Отправьте вопрос или задачу обычным сообщением. Я помогу с текстами, анализом, кодом, расчётами, обучением и идеями.\\n\\n"
+            "<i>/reset — очистить историю диалога.</i>"
+        )
+    elif text == "⚙ AI-инструменты":
+        await message.answer(
+            "🥇 <b>NEVVA AI · 200 ИНСТРУМЕНТОВ</b>\\n"
+            "Выберите направление, затем отправьте задачу.",
+            reply_markup=tools_keyboard(0),
+        )
+    elif text == "📖 Инструкции":
+        await help_command(message)
+    elif text == "💬 Поддержка":
+        if SUPPORT_URL:
+            await message.answer(f"💬 <a href=\"{escape(SUPPORT_URL)}\">Открыть поддержку</a>")
+        else:
+            await message.answer("💬 Напишите свой вопрос здесь — NEVVA AI постарается помочь.")
+    elif text == "📥 Установить":
+        if WEBAPP_URL:
+            await message.answer(f"📥 <a href=\"{escape(WEBAPP_URL)}\">Открыть приложение NEVVA AI</a>")
+        else:
+            await message.answer("📥 Ссылка на установку пока не настроена.")
+    elif text == "🌐 Веб-сайт":
+        if WEBAPP_URL:
+            await message.answer(f"🌐 <a href=\"{escape(WEBAPP_URL)}\">Открыть сайт NEVVA AI</a>")
+        else:
+            await message.answer("🌐 Адрес сайта пока не настроен.")
+    elif text == "📱 Отвязать устройства":
+        await message.answer("📱 Управление привязанными устройствами пока не подключено.")
+    elif text == "🏆 Рефералы":
+        await message.answer("🏆 Реферальная программа пока не подключена.")
+    elif text == "🎁 Подарки":
+        await message.answer("🎁 Раздел подарков скоро появится.")
+    elif text == "📰 Новости":
+        if CHANNEL_URL:
+            await message.answer(f"📰 <a href=\"{escape(CHANNEL_URL)}\">Новости NEVVA AI</a>")
+        else:
+            await message.answer("📰 Канал новостей пока не настроен.")
 
 @router.message()
 async def unknown_message(message: Message):
