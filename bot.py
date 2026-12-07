@@ -322,9 +322,12 @@ def profile_text(user_id: int, premium: bool):
 def main_keyboard(premium: bool):
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="💬 Начать диалог"), KeyboardButton(text="🧰 AI-инструменты")],
-            [KeyboardButton(text="👤 Мой профиль"), KeyboardButton(text="💎 Premium")],
-            [KeyboardButton(text="💳 Тарифы"), KeyboardButton(text="❔ Помощь")],
+            [KeyboardButton(text="Начать диалог")],
+            [KeyboardButton(text="🧰 AI-инструменты")],
+            [KeyboardButton(text="Мой профиль")],
+            [KeyboardButton(text="Premium")],
+            [KeyboardButton(text="Тарифы")],
+            [KeyboardButton(text="Помощь")],
         ],
         resize_keyboard=True,
         is_persistent=True,
@@ -340,7 +343,7 @@ def plans_keyboard(premium: bool):
 
 def premium_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
-    kb.row(icon_button("📸 Отправить скрин оплаты", "gift", premium, callback_data="send_proof"))
+    kb.row(icon_button("Отправить скрин оплаты", "gift", premium, callback_data="send_proof"))
     kb.row(icon_button("Выбрать тариф", "gem", premium, callback_data="plans"))
     kb.row(icon_button("Назад в меню", "tree", premium, callback_data="back"))
     return kb.as_markup()
@@ -1385,13 +1388,13 @@ def tools_keyboard(page: int = 0):
     kb.adjust(2)
     nav = []
     if page > 0:
-        nav.append(InlineKeyboardButton(text="◀️ Назад", callback_data=f"tools_page:{page-1}"))
-    nav.append(InlineKeyboardButton(text=f"📖 {page+1}/{total_pages}", callback_data="tools_page:noop"))
+        nav.append(InlineKeyboardButton(text="Назад", callback_data=f"tools_page:{page-1}"))
+    nav.append(InlineKeyboardButton(text=f"{page+1}/{total_pages}", callback_data="tools_page:noop"))
     if page < total_pages - 1:
-        nav.append(InlineKeyboardButton(text="Вперёд ▶️", callback_data=f"tools_page:{page+1}"))
+        nav.append(InlineKeyboardButton(text="Вперёд", callback_data=f"tools_page:{page+1}"))
     kb.row(*nav)
-    kb.row(InlineKeyboardButton(text="✖️ Сбросить режим", callback_data="tool:off"))
-    kb.row(InlineKeyboardButton(text="↩️ Главное меню", callback_data="back"))
+    kb.row(InlineKeyboardButton(text="Сбросить режим", callback_data="tool:off"))
+    kb.row(InlineKeyboardButton(text="Главное меню", callback_data="back"))
     return kb.as_markup()
 
 @router.callback_query(F.data == "tools")
@@ -1884,7 +1887,7 @@ async def broadcast(message: Message, command: CommandObject, bot: Bot):
 
 @router.message(F.text.in_({
     "Начать диалог", "AI-инструменты", "Мой профиль", "Premium", "Тарифы", "Помощь",
-    "💬 Начать диалог", "🧰 AI-инструменты", "👤 Мой профиль", "💎 Premium", "💳 Тарифы", "❔ Помощь",
+    "Начать диалог", "🧰 AI-инструменты", "Мой профиль", "Premium", "Тарифы", "Помощь",
     "◈ Купить", "◈ Баланс", "Установить", "Устройства",
     "Инструкции", "Поддержка", "Рефералы", "Подарки",
     "Новости", "Веб-сайт", "Личный кабинет",
