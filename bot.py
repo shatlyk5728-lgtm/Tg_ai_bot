@@ -99,7 +99,7 @@ def welcome(name: str, premium: bool):
         f"{e('gem')} <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
         f"Здравствуйте, <b>{escape(name)}</b>! 👋\n\n"
-        "Ваш персональный AI-пространство для идей, знаний и продуктивной работы.\n\n"
+        "Ваше персональное AI-пространство для идей, знаний и продуктивной работы.\n\n"
         "<b>ВОЗМОЖНОСТИ</b>\n"
         "⚡ <b>AI-ассистент</b> — ответы, анализ и идеи\n"
         "✍️ <b>Контент</b> — тексты, переводы и обучение\n"
@@ -148,7 +148,8 @@ def profile_text(user_id: int, premium: bool):
 def main_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
     kb.row(icon_button("💬 Начать общение", "support", premium, callback_data="chat"))
-    kb.row(icon_button("💎 NEVVA PREMIUM", "gem", premium, callback_data="premium"))\n    kb.row(icon_button("Тарифы", "gem", premium, callback_data="plans"))
+    kb.row(icon_button("💎 NEVVA PREMIUM", "gem", premium, callback_data="premium"))
+    kb.row(icon_button("Тарифы", "gem", premium, callback_data="plans"))
     kb.row(
         icon_button("Профиль", "check", premium, callback_data="profile"),
         icon_button("Бесплатный тест", "gift", premium, callback_data="trial"),
