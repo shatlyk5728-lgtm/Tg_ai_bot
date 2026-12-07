@@ -175,6 +175,7 @@ def plans_keyboard(premium: bool):
 
 def premium_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
+    kb.row(icon_button("📸 Отправить скрин оплаты", "gift", premium, callback_data="send_proof"))
     kb.row(icon_button("Выбрать тариф", "gem", premium, callback_data="plans"))
     kb.row(icon_button("Назад в меню", "tree", premium, callback_data="back"))
     return kb.as_markup()
