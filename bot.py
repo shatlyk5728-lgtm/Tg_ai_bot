@@ -2241,8 +2241,21 @@ def is_chat_model_id(model: str) -> bool:
     return bool(value) and not any(marker in value for marker in non_chat_markers)
 
 
+def _switch_to_official_nvidia_client():
+    """Recover from a stale/custom NVIDIA base URL and use NVIDIA's canonical endpoint."""
+    global ai_client, AI_BASE_URL
+    if not AI_API_KEY:
+        raise RuntimeError("AI_API_KEY не настроен.")
+    canonical = "https://integrate.api.nvidia.com/v1"
+    if AI_BASE_URL.rstrip("/") != canonical:
+        ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=canonical)
+        AI_BASE_URL = canonical
+        log.warning("AI_BASE_URL returned 404; switched to NVIDIA's canonical endpoint")
+    return ai_client
+
+
 async def verify_chat_model(model: str):
-    """Verify a model through the exact same OpenAI-compatible client used for chat."""
+    """Verify a model; retry a 404 once against NVIDIA's canonical API endpoint."""
     if ai_client is None:
         raise RuntimeError("AI_API_KEY не настроен.")
     try:
@@ -2256,15 +2269,32 @@ async def verify_chat_model(model: str):
         )
     except Exception as exc:
         status = getattr(exc, "status_code", None)
-        body = getattr(exc, "body", None)
-        detail = str(body if body is not None else exc)[:450]
-        if status:
-            raise RuntimeError(
-                f"Провайдер отклонил модель через текущий AI_BASE_URL (HTTP {status}): {detail}"
-            ) from exc
-        raise RuntimeError(
-            f"Не удалось проверить модель через текущий AI_BASE_URL: {detail}"
-        ) from exc
+        if status == 404 and "nvidia" in AI_BASE_URL.casefold():
+            try:
+                fallback_client = _switch_to_official_nvidia_client()
+                result = await fallback_client.chat.completions.create(
+                    model=model,
+                    messages=[{"role": "user", "content": "Reply with OK."}],
+                    max_tokens=8,
+                    temperature=0,
+                    stream=False,
+                    timeout=35.0,
+                )
+            except Exception as retry_exc:
+                retry_status = getattr(retry_exc, "status_code", None)
+                retry_body = getattr(retry_exc, "body", None)
+                raise RuntimeError(
+                    f"NVIDIA вернул HTTP {retry_status or 404} даже на официальном адресе "
+                    f"https://integrate.api.nvidia.com/v1: {str(retry_body or retry_exc)[:350]}"
+                ) from retry_exc
+        else:
+            body = getattr(exc, "body", None)
+            detail = str(body if body is not None else exc)[:450]
+            if status:
+                raise RuntimeError(
+                    f"Провайдер отклонил модель через AI_BASE_URL (HTTP {status}): {detail}"
+                ) from exc
+            raise RuntimeError(f"Не удалось проверить модель: {detail}") from exc
     if not getattr(result, "choices", None):
         raise RuntimeError("Модель не вернула ответ через Chat Completions.")
 
@@ -2276,12 +2306,23 @@ async def fetch_available_models():
         payload = await ai_client.models.list()
     except Exception as exc:
         status = getattr(exc, "status_code", None)
-        detail = str(getattr(exc, "body", None) or exc)[:450]
-        raise RuntimeError(
-            f"Не удалось получить список моделей через текущий AI_BASE_URL"
-            + (f" (HTTP {status})" if status else "")
-            + f": {detail}"
-        ) from exc
+        if status == 404 and "nvidia" in AI_BASE_URL.casefold():
+            try:
+                payload = await _switch_to_official_nvidia_client().models.list()
+            except Exception as retry_exc:
+                retry_status = getattr(retry_exc, "status_code", None)
+                retry_body = getattr(retry_exc, "body", None)
+                raise RuntimeError(
+                    f"Не удалось получить каталог даже с официального NVIDIA API "
+                    f"(HTTP {retry_status or 404}): {str(retry_body or retry_exc)[:350]}"
+                ) from retry_exc
+        else:
+            detail = str(getattr(exc, "body", None) or exc)[:450]
+            raise RuntimeError(
+                f"Не удалось получить список моделей через AI_BASE_URL"
+                + (f" (HTTP {status})" if status else "")
+                + f": {detail}"
+            ) from exc
     # Provider catalogs may include embeddings, ranking and safety models.
     # Actual Chat Completions compatibility is checked before saving a choice.
     return sorted({
