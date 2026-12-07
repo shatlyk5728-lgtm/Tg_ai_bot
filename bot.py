@@ -2494,6 +2494,8 @@ async def broadcast(message: Message, command: CommandObject, bot: Bot):
     "Инструкции", "Поддержка", "Рефералы", "Подарки",
     "Новости", "Веб-сайт", "Личный кабинет",
     "✦ Начать общение", "◈ AI-инструменты",
+    "Chat", "AI tools", "Create cartoon", "My profile", "Change model", "Code & development", "Language", "Plans", "Help",
+    "Söhbet", "AI gurallary", "Multfilm döret", "Profilim", "Modeli üýtget", "Kod we işläp düzmek", "Dil", "Tarifler", "Kömek",
 }))
 async def menu_button(message: Message):
     text = message.text
