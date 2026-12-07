@@ -209,6 +209,8 @@ async def start(message: Message):
     user = message.from_user
     save_user(user.id, user.first_name or "друг")
     await show(message, lambda premium: welcome(user.first_name or "друг", premium), main_keyboard)
+    if ADMIN_ID and user.id == ADMIN_ID:
+        await message.answer("👑 <b>РЕЖИМ ВЛАДЕЛЬЦА</b>\\n\\n💎 Для этого аккаунта NEVVA PREMIUM включён без ограничений.\\n🛠 /stats — статистика.\\n🎟 /grant ID — выдать Premium на 30 дней.")
 
 @router.message(Command("help"))
 async def help_command(message: Message):
