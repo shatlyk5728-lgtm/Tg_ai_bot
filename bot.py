@@ -323,7 +323,7 @@ def main_keyboard(premium: bool, user_id: int = 0):
     elif language == "tk":
         labels = ["Söhbet", "AI gurallary", "Multfilm döret", "Profilim", "Premium", "Modeli üýtget", "Kod we işläp düzmek", "Dil", "Tarifler", "Kömek"]
     else:
-        labels = ["Начать диалог", "AI-инструменты", "Создать мультфильм", "Мой профиль", "Premium", "Сменить модель", "Код и разработка", "Язык / Language / Dil", "Тарифы", "Помощь"]
+        labels = ["Начать диалог", "AI-инструменты", "Создать мультфильм", "Мой профиль", "Premium", "Сменить модель", "◾️ Код и разработка", "⚙️ Язык / Language / Dil", "Тарифы", "Помощь"]
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=labels[0]), KeyboardButton(text=labels[1])],
