@@ -1529,6 +1529,97 @@ async def send_generated_files(message: Message, files):
         return "nevva_project.zip"
 
 
+async def generate_free_cartoon(message: Message, prompt: str):
+    """Create a simple animated storyboard MP4 locally without Runway credits."""
+    if ai_client is None:
+        await message.answer("Генератору нужен подключённый AI_API_KEY.")
+        return
+    status = await message.answer("Готовлю сценарий и сцены мультфильма…")
+    video_path = None
+    try:
+        response = await ai_client.chat.completions.create(
+            model=AI_FAST_MODEL or AI_MODEL,
+            messages=[
+                {"role": "system", "content": 'Ты сценарист коротких семейных мультфильмов. Ответь только JSON: {"title":"Название","scenes":[{"heading":"Заголовок сцены","description":"Одно-два предложения","dialogue":"Короткая реплика"}]}. Ровно 5 сцен, русский язык, оригинальные персонажи.'},
+                {"role": "user", "content": prompt[:2500]},
+            ],
+            temperature=0.7, max_tokens=700, timeout=75.0,
+        )
+        raw = (response.choices[0].message.content or "").strip()
+        story = json.loads(raw)
+        scenes = story.get("scenes", [])[:5]
+        if not scenes:
+            raise ValueError("No scenes returned")
+        title = str(story.get("title") or "Мой мультфильм")[:70]
+        def render_video():
+            from PIL import Image, ImageDraw, ImageFont
+            import imageio_ffmpeg
+            width, height, fps = 640, 360, 15
+            palette = [(20,25,39),(27,31,49),(32,27,48),(19,35,46),(35,29,39)]
+            try:
+                title_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 29)
+                body_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 20)
+                small_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 15)
+            except OSError:
+                title_font = body_font = small_font = ImageFont.load_default()
+            def wrap(draw, text, font, max_width):
+                words, lines, line = str(text).split(), [], ""
+                for word in words:
+                    candidate = (line + " " + word).strip()
+                    if draw.textbbox((0,0), candidate, font=font)[2] <= max_width:
+                        line = candidate
+                    else:
+                        if line: lines.append(line)
+                        line = word
+                if line: lines.append(line)
+                return lines
+            temp = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
+            out_path = temp.name
+            temp.close()
+            writer = imageio_ffmpeg.write_frames(out_path, (width,height), fps=fps, codec="libx264", pix_fmt_in="rgb24", pix_fmt_out="yuv420p", macro_block_size=1)
+            writer.send(None)
+            try:
+                for idx, scene in enumerate(scenes):
+                    heading = str(scene.get("heading") or ("Сцена " + str(idx+1)))[:90]
+                    description = str(scene.get("description") or "")[:380]
+                    dialogue = str(scene.get("dialogue") or "")[:100]
+                    base = Image.new("RGB", (width,height), palette[idx % len(palette)])
+                    d = ImageDraw.Draw(base)
+                    d.ellipse((440,-110,760,210), fill=(111,79,48))
+                    d.ellipse((-120,245,170,535), fill=(44,62,83))
+                    d.rounded_rectangle((28,24,612,336), radius=24, fill=(14,18,28), outline=(211,164,83), width=2)
+                    d.text((52,46), "NEVVA AI  /  ANIMATED STORY", font=small_font, fill=(220,184,117))
+                    d.text((52,78), heading, font=title_font, fill=(255,220,155))
+                    y = 137
+                    for line in wrap(d, description, body_font, 520)[:4]:
+                        d.text((54,y), line, font=body_font, fill=(240,242,246))
+                        y += 29
+                    if dialogue:
+                        d.rounded_rectangle((48,274,592,316), radius=14, fill=(37,43,56), outline=(112,121,138))
+                        d.text((62,284), dialogue[:70], font=small_font, fill=(255,220,155))
+                    d.text((550,48), str(idx+1) + "/" + str(len(scenes)), font=small_font, fill=(218,187,129))
+                    for frame_no in range(fps*2):
+                        pulse = math.sin((frame_no/(fps*2))*math.pi)
+                        frame = base.copy()
+                        overlay = Image.new("RGBA",(width,height),(0,0,0,0))
+                        od = ImageDraw.Draw(overlay)
+                        od.ellipse((480-int(12*pulse),34-int(12*pulse),530+int(12*pulse),84+int(12*pulse)), outline=(255,210,130,130), width=3)
+                        frame = Image.alpha_composite(frame.convert("RGBA"),overlay).convert("RGB")
+                        writer.send(frame.tobytes())
+            finally:
+                writer.close()
+            return out_path
+        video_path = await asyncio.to_thread(render_video)
+        await message.answer_video(FSInputFile(video_path, filename="nevva_cartoon.mp4"), caption=f"{title}\nМультфильм из {len(scenes)} сцен. Без кредитов Runway.")
+        await status.edit_text("Мультфильм собран и отправлен файлом MP4.")
+    except Exception:
+        log.exception("Free cartoon generation failed")
+        await status.edit_text("Не удалось собрать мультфильм. Попробуй сократить описание сюжета и повторить.")
+    finally:
+        if video_path:
+            Path(video_path).unlink(missing_ok=True)
+
+
 async def generate_runway_video(message: Message, prompt: str):
     if not RUNWAY_API_KEY:
         await message.answer("🎬 Генератор видео не настроен: добавь RUNWAY_API_KEY в Railway → Variables.")
@@ -1931,7 +2022,7 @@ async def menu_button(message: Message):
     elif text == "Создать мультфильм":
         PENDING_CARTOON_PROMPTS.add(user_id)
         await message.answer(
-            "<b>СОЗДАНИЕ МУЛЬТФИЛЬМА</b>\\n━━━━━━━━━━━━━━━━━━━━\\nОпиши мультфильм одним сообщением: персонажи, действие, стиль анимации и настроение.\\n\\nЯ создам короткий видеоклип и отправлю его сюда файлом MP4. Генерация использует платные кредиты Runway; длительность текущего клипа — 5 секунд.\\n\\nОтправь описание мультфильма следующим сообщением."
+            "<b>СОЗДАНИЕ МУЛЬТФИЛЬМА</b>\\n━━━━━━━━━━━━━━━━━━━━\\nОпиши мультфильм одним сообщением: персонажи, действие, стиль анимации и настроение.\\n\\nЯ подготовлю сценарий из пяти сцен и соберу простой анимированный мультфильм в MP4 прямо на сервере. Этот режим не расходует кредиты Runway.\\n\\nОтправь описание мультфильма следующим сообщением."
         )
     elif text in ("AI-инструменты", "◈ AI-инструменты", "🧰 AI-инструменты"):
         await message.answer(
@@ -1978,7 +2069,7 @@ async def unknown_message(message: Message):
         user_id = message.from_user.id
         if user_id in PENDING_CARTOON_PROMPTS:
             PENDING_CARTOON_PROMPTS.discard(user_id)
-            await generate_runway_video(message, message.text.strip())
+            await generate_free_cartoon(message, message.text.strip())
             return
         save_user(user_id, message.from_user.first_name or "друг")
         await answer_with_ai(message)
