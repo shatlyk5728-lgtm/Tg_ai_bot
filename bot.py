@@ -213,25 +213,43 @@ def premium_status_text(user_id: int) -> str:
     return "🔹 <b>Бесплатный тариф</b>"
 
 def welcome(name: str, premium: bool, user_id: int = 0):
-    e = lambda key: em(key, premium)
+    language = get_language(user_id) if user_id else "ru"
     limit = quota_display(user_id) if user_id else f"{20000 if premium else 200:,}"
+    if language == "en":
+        return (
+            "✦ <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
+            "━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"Welcome, <b>{escape(name)}</b>!\n"
+            "Your AI assistant for ideas, learning, work and creation.\n\n"
+            "◾️ Chat and research\n◾️ Tools for writing, study and business\n"
+            "◾️ Code, websites and downloadable project files\n"
+            "◾️ Photo, video and voice\n\n"
+            f"<b>Your limit:</b> {limit} requests\n"
+            "Choose a section below or simply send a message."
+        )
+    if language == "tk":
+        return (
+            "✦ <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
+            "━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"Hoş geldiňiz, <b>{escape(name)}</b>!\n"
+            "Pikirler, okuw, iş we döredijilik üçin AI kömekçiňiz.\n\n"
+            "◾️ Söhbet we gözleg\n◾️ Tekst, okuw we iş gurallary\n"
+            "◾️ Kod, web sahypalar we taýýar faýllar\n"
+            "◾️ Surat, wideo we ses\n\n"
+            f"<b>Çägiňiz:</b> {limit} ýüzlenme\n"
+            "Aşakdaky bölümi saýlaň ýa-da habaryňyzy ýazyň."
+        )
     return (
-        "✨ <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "🥇 <b>GOLD EDITION</b>  <i>·</i>  🩶 <b>TITANIUM GREY</b>\n\n"
-        f"👋 Добро пожаловать, <b>{escape(name)}</b>!\n"
-        "🤖 Я NEVVA AI — твой цифровой помощник для идей, учёбы и повседневных задач.\n\n"
-        "◉ <b>ЧТО Я УМЕЮ</b>  ·  ◈  ▪  ▫\n"
-        "💬 Отвечать на вопросы и объяснять сложное\n"
-        "✍️ Создавать тексты, переводы и документы\n"
-        "💻 Помогать с кодом и математикой\n"
-        "📊 Анализировать и составлять планы\n\n"
-        f"📈 <b>ТВОЙ ЛИМИТ</b> · <b>{limit}</b> запросов\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "💎 <b>NEVVA PREMIUM</b> · больше возможностей\n"
-        "<i>👇 Выбери раздел в меню ниже или просто напиши мне сообщение.</i>"
+        "✦ <b>NEVVA AI</b>  <i>INTELLIGENCE PLATFORM</i>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"Добро пожаловать, <b>{escape(name)}</b>!\n"
+        "Ваш AI-помощник для идей, учёбы, работы и творчества.\n\n"
+        "◾️ Диалог и интеллектуальный поиск\n◾️ Инструменты для текстов, учёбы и бизнеса\n"
+        "◾️ Код, сайты и готовые файлы проекта\n"
+        "◾️ Фото, видео и голос\n\n"
+        f"<b>Ваш лимит:</b> {limit} запросов\n"
+        "Выберите раздел ниже или просто отправьте сообщение."
     )
-
 def plans_text(premium: bool):
     e = lambda key: em(key, premium)
     lines = ["💳 <b>ТАРИФЫ NEVVA AI</b>\n", "━━━━━━━━━━━━━━━━━━━━"]
@@ -298,24 +316,26 @@ def profile_text(user_id: int, premium: bool):
         "🩶 <i>NEVVA AI · GOLD & TITANIUM</i>"
     )
 
-def main_keyboard(premium: bool):
+def main_keyboard(premium: bool, user_id: int = 0):
+    language = get_language(user_id) if user_id else "ru"
+    if language == "en":
+        labels = ["Chat", "AI tools", "Create cartoon", "My profile", "Premium", "Change model", "Code & development", "Language", "Plans", "Help"]
+    elif language == "tk":
+        labels = ["Söhbet", "AI gurallary", "Multfilm döret", "Profilim", "Premium", "Modeli üýtget", "Kod we işläp düzmek", "Dil", "Tarifler", "Kömek"]
+    else:
+        labels = ["Начать диалог", "AI-инструменты", "Создать мультфильм", "Мой профиль", "Premium", "Сменить модель", "Код и разработка", "Язык / Language / Dil", "Тарифы", "Помощь"]
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="● Начать диалог")],
-            [KeyboardButton(text="◼ AI-инструменты")],
-            [KeyboardButton(text="◆ Создать мультфильм")],
-            [KeyboardButton(text="● Мой профиль")],
-            [KeyboardButton(text="◆ Premium")],
-            [KeyboardButton(text="◼ Сменить модель"), KeyboardButton(text="◾️ Код и разработка")],
-            [KeyboardButton(text="⚙️ Язык / Language / Dil")],
-            [KeyboardButton(text="● Тарифы")],
-            [KeyboardButton(text="◼ Помощь")],
+            [KeyboardButton(text=labels[0]), KeyboardButton(text=labels[1])],
+            [KeyboardButton(text=labels[2]), KeyboardButton(text=labels[3])],
+            [KeyboardButton(text=labels[4]), KeyboardButton(text=labels[5])],
+            [KeyboardButton(text=labels[6]), KeyboardButton(text=labels[7])],
+            [KeyboardButton(text=labels[8]), KeyboardButton(text=labels[9])],
         ],
         resize_keyboard=True,
         is_persistent=True,
-        input_field_placeholder="Сообщение для NEVVA AI…",
+        input_field_placeholder="Message for NEVVA AI…" if language == "en" else "NEVVA AI üçin habar…" if language == "tk" else "Сообщение для NEVVA AI…",
     )
-
 def plans_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
     for index, (title, price) in enumerate(PLANS):
@@ -360,7 +380,7 @@ PENDING_CARTOON_PROMPTS = set()
 async def start(message: Message):
     user = message.from_user
     save_user(user.id, user.first_name or "друг")
-    await show(message, lambda premium: welcome(user.first_name or "друг", premium, user.id), main_keyboard)
+    await show(message, lambda premium: welcome(user.first_name or "друг", premium, user.id), lambda premium: main_keyboard(premium, user.id))
     if ADMIN_ID and user.id == ADMIN_ID:
         await message.answer("👑 <b>РЕЖИМ ВЛАДЕЛЬЦА</b>\n\n💎 Для этого аккаунта NEVVA PREMIUM включён без ограничений.\n🛠 /stats — статистика.\n🎟 /grant ID — выдать Premium на 30 дней.")
 
@@ -413,7 +433,7 @@ async def back(callback: CallbackQuery):
         await callback.message.edit_reply_markup(reply_markup=None)
     except TelegramBadRequest:
         pass
-    await show(callback.message, lambda premium: welcome(callback.from_user.first_name or "друг", premium, callback.from_user.id), main_keyboard)
+    await show(callback.message, lambda premium: welcome(callback.from_user.first_name or "друг", premium, callback.from_user.id), lambda premium: main_keyboard(premium, callback.from_user.id))
     await callback.answer()
 
 
@@ -2477,6 +2497,23 @@ async def broadcast(message: Message, command: CommandObject, bot: Bot):
 }))
 async def menu_button(message: Message):
     text = message.text
+    user_id = message.from_user.id
+    language = get_language(user_id)
+    aliases = {
+        "en": {
+            "Chat": "Начать диалог", "AI tools": "AI-инструменты",
+            "Create cartoon": "Создать мультфильм", "My profile": "Мой профиль",
+            "Change model": "◼ Сменить модель", "Code & development": "◾️ Код и разработка",
+            "Language": "⚙️ Язык / Language / Dil", "Plans": "Тарифы", "Help": "Помощь",
+        },
+        "tk": {
+            "Söhbet": "Начать диалог", "AI gurallary": "AI-инструменты",
+            "Multfilm döret": "Создать мультфильм", "Profilim": "Мой профиль",
+            "Modeli üýtget": "◼ Сменить модель", "Kod we işläp düzmek": "◾️ Код и разработка",
+            "Dil": "⚙️ Язык / Language / Dil", "Tarifler": "Тарифы", "Kömek": "Помощь",
+        },
+    }
+    text = aliases.get(language, {}).get(text, text)
     user_id = message.from_user.id
     premium = is_premium(user_id)
     if text in ("Тарифы", "◈ Купить", "💳 Тарифы", "● Тарифы"):
