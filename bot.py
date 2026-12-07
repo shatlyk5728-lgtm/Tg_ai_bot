@@ -2005,6 +2005,12 @@ async def answer_with_ai(message: Message):
     )
     model_row = db.execute("SELECT model FROM user_models WHERE user_id=?", (user_id,)).fetchone()
     selected_model = model_row[0] if is_premium(user_id) and model_row else (AI_MODEL if needs_deep_reasoning else AI_FAST_MODEL)
+    # Purge previously saved non-chat models (for example video detectors).
+    if model_row and not is_chat_model_id(model_row[0]):
+        log.warning("Removing previously saved non-chat model %s for user %s", model_row[0], user_id)
+        db.execute("DELETE FROM user_models WHERE user_id=?", (user_id,))
+        db.commit()
+        selected_model = AI_FAST_MODEL
 
     progress = await message.answer("⚡ <b>NEVVA AI готовит ответ…</b>")
     heartbeat = None
@@ -2117,7 +2123,11 @@ def is_chat_model_id(model: str) -> bool:
         "embed", "embedding", "rerank", "re-rank", "ranker", "nvclip",
         "clip-", "whisper", "parakeet", "tts", "asr", "transcribe",
         "guard", "safety", "pii", "classifier", "reward", "critic",
-        "llava-critic", "cosmos-predict",
+        "llava-critic", "cosmos-predict", "video-detector", "synthetic-video",
+        "text-to-video", "image-to-video", "video-generation", "image-generation",
+        "stable-diffusion", "flux-", "sdxl", "segmentation", "depth-estimation",
+        "object-detection", "image-classification", "ocr", "optical-flow",
+        "speech-", "audio-", "musicgen", "imagen", "vila-", "nvila-",
     )
     return bool(value) and not any(marker in value for marker in non_chat_markers)
 
