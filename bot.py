@@ -345,13 +345,14 @@ def profile_text(user_id: int, premium: bool):
 def main_keyboard(premium: bool):
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="Начать диалог")],
-            [KeyboardButton(text="🧰 AI-инструменты")],
-            [KeyboardButton(text="Создать мультфильм")],
-            [KeyboardButton(text="Мой профиль")],
-            [KeyboardButton(text="Premium")],
-            [KeyboardButton(text="Тарифы")],
-            [KeyboardButton(text="Помощь")],
+            [KeyboardButton(text="● Начать диалог")],
+            [KeyboardButton(text="◼ AI-инструменты")],
+            [KeyboardButton(text="◆ Создать мультфильм")],
+            [KeyboardButton(text="● Мой профиль")],
+            [KeyboardButton(text="◆ Premium")],
+            [KeyboardButton(text="◼ Сменить модель")],
+            [KeyboardButton(text="● Тарифы")],
+            [KeyboardButton(text="◼ Помощь")],
         ],
         resize_keyboard=True,
         is_persistent=True,
@@ -367,10 +368,10 @@ def plans_keyboard(premium: bool):
 
 def premium_keyboard(premium: bool):
     kb = InlineKeyboardBuilder()
-    kb.row(icon_button("Выбрать AI-модель", "bolt", premium, callback_data="models"))
-    kb.row(icon_button("Отправить скрин оплаты", "gift", premium, callback_data="send_proof"))
-    kb.row(icon_button("Выбрать тариф", "gem", premium, callback_data="plans"))
-    kb.row(icon_button("Назад в меню", "tree", premium, callback_data="back"))
+    kb.row(icon_button("◼ Выбрать AI-модель", "bolt", premium, callback_data="models"))
+    kb.row(icon_button("● Отправить скрин оплаты", "gift", premium, callback_data="send_proof"))
+    kb.row(icon_button("◆ Выбрать тариф", "gem", premium, callback_data="plans"))
+    kb.row(icon_button("◼ Назад в меню", "tree", premium, callback_data="back"))
     return kb.as_markup()
 
 def back_keyboard(premium: bool):
@@ -1411,7 +1412,7 @@ def tools_keyboard(page: int = 0):
     kb = InlineKeyboardBuilder()
     for key, label in TOOL_LABELS[page * per_page:(page + 1) * per_page]:
         clean_label = label.strip()
-        kb.button(text=("🧩 " + clean_label)[:60], callback_data=f"tool:{key}")
+        kb.button(text=("◼ " + clean_label)[:60], callback_data=f"tool:{key}")
     kb.adjust(2)
     nav = []
     if page > 0:
@@ -2082,10 +2083,10 @@ async def answer_with_ai(message: Message):
             heartbeat.cancel()
         log.exception("AI response failed")
         try:
-            await progress.edit_text("<b>Не удалось получить ответ от AI-сервиса.</b>")
+            await progress.edit_text("<b>Не удалось получить ответ от AI-сервиса.</b>\n<code>" + escape((type(exc).__name__ + ": " + str(exc))[:700]) + "</code>")
         except Exception:
             pass
-        await message.answer("Сервис не ответил вовремя или временно недоступен. Попробуй ещё раз через минуту.")
+        await message.answer("Причина ошибки показана выше. Если проблема повторится, отправь владельцу этот текст ошибки без API-ключей.")
 
 
 
@@ -2318,6 +2319,7 @@ async def broadcast(message: Message, command: CommandObject, bot: Bot):
 
 @router.message(F.text.in_({
     "Начать диалог", "AI-инструменты", "Создать мультфильм", "Мой профиль", "Premium", "Тарифы", "Помощь",
+    "● Начать диалог", "◼ AI-инструменты", "◆ Создать мультфильм", "● Мой профиль", "◆ Premium", "◼ Сменить модель", "● Тарифы", "◼ Помощь",
     "Начать диалог", "🧰 AI-инструменты", "Мой профиль", "Premium", "Тарифы", "Помощь",
     "◈ Купить", "◈ Баланс", "Установить", "Устройства",
     "Инструкции", "Поддержка", "Рефералы", "Подарки",
@@ -2328,12 +2330,12 @@ async def menu_button(message: Message):
     text = message.text
     user_id = message.from_user.id
     premium = is_premium(user_id)
-    if text in ("Тарифы", "◈ Купить", "💳 Тарифы"):
+    if text in ("Тарифы", "◈ Купить", "💳 Тарифы", "● Тарифы"):
         await show(message, plans_text, plans_keyboard)
-    elif text in ("Мой профиль", "◈ Баланс", "Личный кабинет", "👤 Мой профиль"):
+    elif text in ("Мой профиль", "◈ Баланс", "Личный кабинет", "👤 Мой профиль", "● Мой профиль"):
         await message.answer(profile_text(user_id, premium))
         await send_brand_sticker(message, "hello")
-    elif text in ("Начать диалог", "✦ Начать общение", "💬 Начать диалог"):
+    elif text in ("Начать диалог", "✦ Начать общение", "💬 Начать диалог", "● Начать диалог"):
         await message.answer(
             "💬 <b>NEVVA AI · ДИАЛОГ</b>\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
@@ -2341,23 +2343,25 @@ async def menu_button(message: Message):
             "💡 Я помогу с текстами, анализом, кодом, расчётами, обучением и идеями.\n\n"
             "🧹 <i>/reset — очистить историю диалога.</i>"
         )
-    elif text == "Создать мультфильм":
+    elif text in ("Создать мультфильм", "◆ Создать мультфильм"):
         PENDING_CARTOON_PROMPTS.add(user_id)
         await message.answer(
             "<b>СОЗДАНИЕ МУЛЬТФИЛЬМА</b>\\n━━━━━━━━━━━━━━━━━━━━\\nОпиши историю, героев и желаемый стиль. Я подготовлю режиссёрский prompt и отправлю задачу в видеомодель Runway для создания настоящего анимационного видео длительностью около 15 секунд.\\n\\nВажно: генерация использует платные кредиты Runway. Если кредитов недостаточно, бот честно сообщит об этом и не пришлёт вместо мультфильма схематичную заставку.\\n\\nОтправь описание мультфильма следующим сообщением."
         )
-    elif text in ("AI-инструменты", "◈ AI-инструменты", "🧰 AI-инструменты"):
+    elif text in ("AI-инструменты", "◈ AI-инструменты", "🧰 AI-инструменты", "◼ AI-инструменты"):
         await message.answer(
             "🧰 <b>NEVVA AI · 522 ИНСТРУМЕНТА</b>\n"
             "🧭 Выбери направление, затем отправь задачу или материал.",
             reply_markup=tools_keyboard(0),
         )
         await send_brand_sticker(message, "tools")
-    elif text in ("Помощь", "Инструкции", "❔ Помощь"):
+    elif text in ("Помощь", "Инструкции", "❔ Помощь", "◼ Помощь"):
         await help_command(message)
-    elif text in ("Premium", "💎 Premium"):
+    elif text in ("Premium", "💎 Premium", "◆ Premium"):
         await show(message, premium_text, premium_keyboard)
         await send_brand_sticker(message, "premium")
+    elif text == "◼ Сменить модель":
+        await send_models_menu(message, user_id)
     elif text == "Поддержка":
         if SUPPORT_URL:
             await message.answer(f"💬 <a href=\"{escape(SUPPORT_URL)}\">Открыть поддержку</a>")
