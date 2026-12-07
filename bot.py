@@ -7,6 +7,8 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import tempfile
+import zipfile
 from datetime import datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
@@ -1432,6 +1434,71 @@ async def reset_chat(message: Message):
     db.commit()
     await message.answer("🧹 <b>ИСТОРИЯ ОЧИЩЕНА</b>\n\nКонтекст предыдущего диалога удалён. Можно начать новую беседу.")
 
+def wants_file_output(prompt: str) -> bool:
+    text = prompt.casefold()
+    markers = (
+        "создай файл", "сделай файл", "сгенерируй файл", "сохрани в файл",
+        "отправь файл", "пришли файл", "сделай html", "создай html",
+        "сделай сайт", "создай сайт", "собери сайт", "сделай zip",
+        "создай архив", "напиши файл", "сформируй документ", "сделай документ",
+        "create a file", "generate a file", "make an html", "create a website",
+        "build a website", "create a zip",
+    )
+    return any(item in text for item in markers)
+
+
+def parse_generated_files(answer: str):
+    """Read a strict JSON file bundle returned by the model."""
+    raw = answer.strip()
+    if raw.startswith("```"):
+        raw = re.sub(r"^\`\`\`(?:json)?\s*|\s*\`\`\`$", "", raw, flags=re.I)
+    start, end = raw.find("{"), raw.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        payload = json.loads(raw[start:end + 1])
+    except json.JSONDecodeError:
+        return None
+    files = payload.get("files") if isinstance(payload, dict) else None
+    if not isinstance(files, list) or not files:
+        return None
+    clean = []
+    for item in files[:8]:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("filename", "file.txt")).replace("\\", "/").split("/")[-1]
+        name = re.sub(r"[^\\w.() -]", "_", name, flags=re.UNICODE).strip(" .")[:80]
+        content = item.get("content")
+        if not name or not isinstance(content, str) or not content.strip():
+            continue
+        clean.append((name or "file.txt", content[:500_000]))
+    return (str(payload.get("message", "Готово! Файл создан."))[:500], clean) if clean else None
+
+
+async def send_generated_files(message: Message, files):
+    """Send one generated file or a ZIP bundle directly in Telegram."""
+    with tempfile.TemporaryDirectory(prefix="nevva_files_") as folder:
+        root = Path(folder)
+        if len(files) == 1:
+            name, content = files[0]
+            path = root / name
+            path.write_text(content, encoding="utf-8")
+            await message.answer_document(FSInputFile(str(path), filename=name), caption="📄 Файл создан NEVVA AI")
+            return name
+        archive = root / "nevva_project.zip"
+        used = set()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+            for index, (name, content) in enumerate(files, 1):
+                candidate = name
+                if candidate in used:
+                    stem, suffix = Path(name).stem, Path(name).suffix
+                    candidate = f"{stem}_{index}{suffix}"
+                used.add(candidate)
+                bundle.writestr(candidate, content)
+        await message.answer_document(FSInputFile(str(archive), filename="nevva_project.zip"), caption=f"📦 Готово: {len(files)} файла в ZIP-архиве")
+        return "nevva_project.zip"
+
+
 async def answer_with_ai(message: Message):
     if ai_client is None:
         await message.answer(
@@ -1476,6 +1543,15 @@ async def answer_with_ai(message: Message):
     mode_row = db.execute("SELECT mode FROM user_modes WHERE user_id=?", (user_id,)).fetchone()
     mode = mode_row[0] if mode_row else None
     system_prompt = SYSTEM_PROMPT
+    file_output = wants_file_output(prompt)
+    if file_output:
+        system_prompt += """
+
+РЕЖИМ СОЗДАНИЯ ФАЙЛОВ:
+Пользователь просит создать файл, сайт или проект. Верни ТОЛЬКО корректный JSON без Markdown и пояснений:
+{"message":"Краткое описание результата","files":[{"filename":"index.html","content":"полное содержимое файла"}]}
+Создавай реальные законченные файлы, а не инструкции по копированию кода. Для сайта добавляй нужные CSS/JS/изображения только если можешь создать их как текстовые SVG; указывай относительные пути. Для нескольких файлов верни все файлы в одном JSON. Имена файлов должны быть безопасными, без путей и ../. Не обещай сохранить файл на устройстве пользователя — файл будет отправлен ему в Telegram.
+"""
     if mode in TOOL_PROMPTS:
         system_prompt += "\n\nАКТИВНЫЙ ИНСТРУМЕНТ: " + TOOL_PROMPTS[mode]
         db.execute("DELETE FROM user_modes WHERE user_id=?", (user_id,))
@@ -1551,6 +1627,20 @@ async def answer_with_ai(message: Message):
         answer = "".join(parts).strip()
         if not answer:
             answer = "Модель не вернула текстовый ответ. Попробуй переформулировать запрос."
+        if file_output:
+            generated = parse_generated_files(answer)
+            if generated:
+                description, files = generated
+                db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "assistant", description))
+                db.commit()
+                try:
+                    await progress.edit_text("✅ <b>" + escape(description) + "</b>\n\n📎 Отправляю готовый файл…")
+                except TelegramBadRequest:
+                    pass
+                await send_generated_files(message, files)
+                await message.answer(f"📊 Осталось запросов сегодня: <b>{remaining_requests(user_id):,} / {daily_limit(user_id):,}</b>")
+                return
+            answer = "⚠️ Не получилось собрать файл в готовый формат. Попробуй уточнить название файла и что в нём должно быть."
         db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "assistant", answer))
         db.commit()
         try:
