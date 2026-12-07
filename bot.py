@@ -280,7 +280,7 @@ def plans_text(premium: bool):
     e = lambda key: em(key, premium)
     lines = ["💳 <b>ТАРИФЫ NEVVA AI</b>\n", "━━━━━━━━━━━━━━━━━━━━"]
     lines.extend(f"🥇 {escape(title)}  ·  <b>{price} ₽</b>" for title, price in PLANS)
-    lines.append("\n🩶 <b>STANDARD</b>  ·  200 запросов в день.\n🥇 <b>PREMIUM</b>  ·  20 000 запросов в день.")
+    lines.append("\n🩶 <b>STANDARD</b>  ·  200 запросов в день.\n🥇 <b>PREMIUM</b>  ·  20 000 запросов на 3 дня.")
     lines.append("\n<i>Оплата пока не подключена. Цены отображаются справочно.</i>")
     return "\n".join(lines)
 
@@ -289,7 +289,7 @@ def premium_text(premium: bool):
         "🥇 <b>NEVVA PREMIUM</b>  <i>· GOLD EDITION</i>\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
         "Больше пространства для серьёзных задач и ежедневной работы.\n\n"
-        "◈ <b>20 000 запросов в день в течение 3 дней</b>\n"
+        "◈ <b>20 000 запросов всего на срок 3 дня</b>\n"
         "◈ <b>Выбор AI-модели из доступных по API-ключу</b>\n"
         "◈ <b>522 AI-инструмента</b> для разных сценариев\n"
         "◈ <b>Помощь с кодом, текстами, анализом и планированием</b>\n\n"
@@ -318,7 +318,7 @@ def usage_text(user_id: int) -> str:
         "📊 <b>ЛИМИТ ЗАПРОСОВ NEVVA AI</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"💎 Тариф: <b>{plan}</b>\n"
-        f"📥 Использовано сегодня: <b>{used:,}</b>\n"
+        f"📥 Использовано за срок тарифа: <b>{used:,}</b>\n"
         f"✅ Осталось: <b>{left_label}</b>\n\n"
         "<i>Счётчик обновляется ежедневно в 00:00 UTC.</i>"
     )
@@ -335,7 +335,7 @@ def profile_text(user_id: int, premium: bool):
         f"ID: <code>{user_id}</code>\n"
         f"Дата регистрации: {escape(str(joined))[:10]}\n"
         f"Статус теста: {'использован' if trial_used else 'доступен'}\n"
-        f"Использовано сегодня: <b>{daily_used(user_id):,}</b>\n"
+        f"Использовано за срок тарифа: <b>{daily_used(user_id):,}</b>\n"
         f"Осталось запросов: <b>{quota_display(user_id)}</b>\n\n"
         f"{premium_status_text(user_id)}\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
