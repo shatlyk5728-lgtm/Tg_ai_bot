@@ -1541,7 +1541,23 @@ async def generate_runway_video(message: Message, prompt: str):
             response = await client.post("https://api.dev.runwayml.com/v1/text_to_video", headers=headers, json=payload)
             if response.status_code >= 400:
                 log.error("Runway create task failed: %s %s", response.status_code, response.text[:1200])
-                await status.edit_text("⚠️ Runway не принял запрос. Проверь доступность модели и баланс кредитов в аккаунте Runway.")
+                try:
+                    error_data = response.json()
+                except ValueError:
+                    error_data = {}
+                runway_error = str(error_data.get("error", "")).lower()
+                if "not have enough credits" in runway_error or "insufficient credits" in runway_error:
+                    user_error = (
+                        "Недостаточно кредитов Runway для создания видео. "
+                        "Пополните баланс в аккаунте Runway и повторите запрос. "
+                        "Кнопка «Создать мультфильм» уже доступна в главном меню."
+                    )
+                else:
+                    user_error = (
+                        "Runway отклонил запрос на создание видео. "
+                        "Попробуйте изменить описание или проверьте настройки и доступность модели в Runway."
+                    )
+                await status.edit_text(user_error)
                 return
             task = response.json()
             task_id = task.get("id")
