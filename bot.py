@@ -424,14 +424,31 @@ async def answer_with_ai(message: Message):
         db.commit()
 
     progress = await message.answer("🧠 <b>NEVVA AI подключается…</b>")
+    heartbeat = None
     try:
-        # Stream tokens as soon as the provider produces them instead of waiting
-        # for the entire completion. This improves perceived response speed.
+        # Keep the user informed during slow first-token latency from the provider.
+        async def show_wait_status():
+            statuses = [
+                "🧠 <b>NEVVA AI обрабатывает запрос…</b>",
+                "⚡ <b>Подготавливаю ответ…</b>",
+                "✨ <b>Почти готово, формирую ответ…</b>",
+            ]
+            index = 0
+            while True:
+                await asyncio.sleep(6)
+                try:
+                    await progress.edit_text(statuses[index % len(statuses)])
+                except Exception:
+                    pass
+                index += 1
+
+        heartbeat = asyncio.create_task(show_wait_status())
         stream = await ai_client.chat.completions.create(
             model=AI_MODEL,
             messages=[{"role": "system", "content": system_prompt}, *history],
             temperature=0.7,
             stream=True,
+            timeout=75.0,
         )
         parts = []
         last_update = asyncio.get_running_loop().time()
@@ -439,33 +456,41 @@ async def answer_with_ai(message: Message):
             token = chunk.choices[0].delta.content if chunk.choices else None
             if not token:
                 continue
+            if heartbeat and not heartbeat.done():
+                heartbeat.cancel()
+                heartbeat = None
             parts.append(token)
             now = asyncio.get_running_loop().time()
             partial = "".join(parts)
-            if now - last_update >= 0.9 and len(partial) < 3900:
+            if now - last_update >= 0.8 and len(partial) < 3900:
                 try:
                     await progress.edit_text("✍️ <b>NEVVA AI отвечает…</b>\n\n" + escape(partial))
                     last_update = now
                 except TelegramBadRequest:
                     pass
+        if heartbeat and not heartbeat.done():
+            heartbeat.cancel()
+            heartbeat = None
         answer = "".join(parts).strip()
         if not answer:
-            answer = "Не получилось сформировать ответ. Попробуй задать вопрос иначе."
+            answer = "Модель не вернула текстовый ответ. Попробуй переформулировать запрос."
         db.execute("INSERT INTO chat_history(user_id,role,content) VALUES(?,?,?)", (user_id, "assistant", answer))
         db.commit()
         try:
             await progress.edit_text(escape(answer[:4000]))
         except TelegramBadRequest:
-            pass
+            await message.answer(answer[:4000])
         for offset in range(4000, len(answer), 4000):
             await message.answer(answer[offset:offset + 4000])
-    except Exception:
+    except Exception as exc:
+        if heartbeat and not heartbeat.done():
+            heartbeat.cancel()
         log.exception("AI response failed")
         try:
-            await progress.edit_text("⚠️ <b>Не удалось завершить запрос</b>")
+            await progress.edit_text("⚠️ <b>Не удалось получить ответ от AI-сервиса.</b>")
         except Exception:
             pass
-        await message.answer("Попробуй немного позже.")
+        await message.answer("Сервис не ответил вовремя или временно недоступен. Попробуй ещё раз через минуту.")
 
 
 @router.callback_query(F.data == "send_proof")
