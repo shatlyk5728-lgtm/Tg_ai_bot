@@ -28,6 +28,7 @@ SUPPORT_URL = os.getenv("SUPPORT_URL", "").strip()
 CHANNEL_URL = os.getenv("CHANNEL_URL", "").strip()
 AI_API_KEY = os.getenv("AI_API_KEY", "").strip()
 AI_MODEL = os.getenv("AI_MODEL", "gpt-4o-mini").strip()
+AI_FAST_MODEL = os.getenv("AI_FAST_MODEL", "nvidia/nemotron-3.5-bolt-e4b").strip()
 AI_BASE_URL = os.getenv("AI_BASE_URL", "").strip()
 BASE_SYSTEM_PROMPT = os.getenv("AI_SYSTEM_PROMPT", "Ты умный, тактичный и профессиональный AI-помощник. Отвечай на языке пользователя, поддерживай контекст диалога, объясняй понятно и не выдумывай факты.").strip()
 SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + """
@@ -1381,7 +1382,7 @@ async def answer_with_ai(message: Message):
     db.commit()
     # Keep context compact: long histories increase prefill time before the first token.
     rows = db.execute(
-        "SELECT role,content FROM chat_history WHERE user_id=? ORDER BY id DESC LIMIT 8",
+        "SELECT role,content FROM chat_history WHERE user_id=? ORDER BY id DESC LIMIT 4",
         (user_id,),
     ).fetchall()
     history = [{"role": role, "content": content} for role, content in reversed(rows)]
@@ -1404,6 +1405,7 @@ async def answer_with_ai(message: Message):
     needs_deep_reasoning = len(prompt) > 700 or any(
         marker in prompt.casefold() for marker in deep_markers
     )
+    selected_model = AI_MODEL if needs_deep_reasoning else AI_FAST_MODEL
 
     progress = await message.answer("⚡ <b>NEVVA AI готовит ответ…</b>")
     heartbeat = None
@@ -1426,10 +1428,10 @@ async def answer_with_ai(message: Message):
 
         heartbeat = asyncio.create_task(show_wait_status())
         stream = await ai_client.chat.completions.create(
-            model=AI_MODEL,
+            model=selected_model,
             messages=[{"role": "system", "content": system_prompt}, *history],
             temperature=0.5,
-            max_tokens=1000 if needs_deep_reasoning else 700,
+            max_tokens=900 if needs_deep_reasoning else 450,
             stream=True,
             timeout=75.0,
             extra_body={
